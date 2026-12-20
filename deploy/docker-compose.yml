@@ -3,7 +3,7 @@ services:
     image: nginx:1.27-alpine
     container_name: thesunny-web
     restart: unless-stopped
-    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro", "./tview:/var/www/tview-root:ro"]
+    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro", "./tview:/var/www/tview-root:ro", "./erp-dist:/var/www/erp-dist:ro"]
     depends_on: [php]
     networks: [mailcow]
   php:
@@ -37,6 +37,15 @@ services:
     container_name: thesunny-tally
     restart: unless-stopped
     mem_limit: 256m
+    networks: [mailcow]
+  # EndoSmart ERP demo (erp.thesunny.in): Firebase emulators for the offline "demo-endosmart" project,
+  # sample data seeded at start; the nightly restart wipes and reseeds it
+  erp:
+    build: ./erp
+    image: thesunny-erp:1
+    container_name: thesunny-erp
+    restart: unless-stopped
+    mem_limit: 2g
     networks: [mailcow]
   # HRMS demo (hrms.thesunny.in): own Postgres on a private network, invented company rebuilt nightly
   hrms:
