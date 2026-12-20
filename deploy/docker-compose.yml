@@ -30,6 +30,14 @@ services:
     environment: ["MARIADB_DATABASE=gstbill_demo", "MARIADB_USER=gstbill_demo", "MARIADB_PASSWORD_FILE=/run/secrets/bill-db.pass", "MARIADB_RANDOM_ROOT_PASSWORD=1"]
     volumes: ["./bill-db:/var/lib/mysql", "./secret/bill-db.pass:/run/secrets/bill-db.pass:ro"]
     networks: [bill]
+  # Tally Web demo (tally.thesunny.in): Tally Web + fake Tally with an invented company, reset by a nightly restart
+  tally:
+    build: ./tally
+    image: thesunny-tally:1
+    container_name: thesunny-tally
+    restart: unless-stopped
+    mem_limit: 256m
+    networks: [mailcow]
 networks:
   bill:
     internal: true
