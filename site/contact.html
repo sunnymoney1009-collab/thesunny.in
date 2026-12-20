@@ -43,6 +43,7 @@
    <a class="key" data-page="projects" href="/projects.html">Projects</a>
    <a class="key" data-page="experience" href="/experience.html">Experience</a>
    <a class="key" data-page="contact" href="/contact.html">Contact</a>
+   <a class="key" data-page="login" id="acct-key" href="/login.html">Login</a>
    <button class="switch brass" aria-pressed="true" title="Desk lamp on/off" aria-label="Desk lamp on or off"><span class="screw t"></span><span class="rocker"></span><span class="screw b"></span></button>
   </nav>
  </div>
@@ -58,7 +59,7 @@
    <div><label for="f-email">You can reply to</label><input id="f-email" name="email" type="email" required maxlength="120" autocomplete="email"></div></div>
   <div class="row"><div><label for="f-phone">Phone (optional)</label><input id="f-phone" name="phone" type="tel" maxlength="25" autocomplete="tel"></div>
    <div><label for="f-topic">I need help with</label><select id="f-topic" name="topic">
-    <option>Business email</option><option>Servers / IT support</option><option>Cloud hosting / DNS</option><option>Web or app development</option><option>Tally / ERP integration</option><option>Backups &amp; security</option><option>Something else</option></select></div></div>
+    <option>Business email</option><option>Servers / IT support</option><option>Cloud hosting / DNS</option><option>Web or app development</option><option>Tally / ERP integration</option><option>Backups &amp; security</option><option>Plan / subscription</option><option>Something else</option></select></div></div>
   <label for="f-msg">Here&rsquo;s what&rsquo;s going on</label><textarea id="f-msg" name="message" required minlength="10" maxlength="5000"></textarea>
   <div class="captcha"><div><label for="f-cap">Quick check &mdash; what is <span class="q" id="cap-q">&hellip;</span> ?</label><input id="f-cap" name="captcha" inputmode="numeric" required maxlength="3" autocomplete="off"></div><button type="button" class="redo" id="cap-redo">new sum</button><input type="hidden" name="ctoken" value=""></div>
   <div class="sign"><span class="handwrite">Thanks!</span><button class="btn btn-brass brass" type="submit">Seal &amp; send &rarr;</button></div>
@@ -85,5 +86,6 @@
  <div class="row"><button type="button" class="btn btn-leather" data-consent="denied">Only essential</button><button type="button" class="btn btn-brass brass" data-consent="granted">Accept analytics</button></div>
 </div>
 <script src="/js/main.js?v=11" defer></script>
+<script src="/js/account.js?v=11" defer></script>
 </body>
 </html>

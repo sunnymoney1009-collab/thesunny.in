@@ -50,6 +50,7 @@ ${extra}</head>
   <button class="drawer-btn key" aria-expanded="false" aria-controls="nav">Menu</button>
   <nav class="nav" id="nav" aria-label="Main">
    ${NAV.map(([p, t]) => `<a class="key" data-page="${p}" href="/${p === 'index' ? '' : p + '.html'}">${t}</a>`).join('\n   ')}
+   <a class="key" data-page="login" id="acct-key" href="/login.html">Login</a>
    <button class="switch brass" aria-pressed="true" title="Desk lamp on/off" aria-label="Desk lamp on or off"><span class="screw t"></span><span class="rocker"></span><span class="screw b"></span></button>
   </nav>
  </div>
@@ -72,6 +73,7 @@ const foot = `</main>
  <div class="row"><button type="button" class="btn btn-leather" data-consent="denied">Only essential</button><button type="button" class="btn btn-brass brass" data-consent="granted">Accept analytics</button></div>
 </div>
 <script src="/js/main.js?v=${V}" defer></script>
+<script src="/js/account.js?v=${V}" defer></script>
 </body>
 </html>
 `;
@@ -93,8 +95,18 @@ const projects = [
   ['CASE 03', 'LIVE', 'ERP for a Medical-Device Maker', 'An ERP covering orders, components, inventory, asset bank and staff &mdash; built around the real workflow of branches.', ['Order to delivery tracking', 'Asset &amp; SIM / device register', 'Cloud backups + database mirror', 'Role-based dashboards'], ['React', 'Firebase', 'Supabase', 'Cloudinary']],
   ['CASE 04', 'LIVE', 'HRMS &amp; Payroll System', 'A modern HR and payroll portal that imported years of data from a legacy payroll package.', ['Employees, attendance &amp; leave', 'Payroll with statutory components', 'Legacy data import &amp; checks', 'Hosted on the company&rsquo;s own server'], ['React', 'Express', 'PostgreSQL', 'IIS']],
   ['CASE 05', 'RUNNING', 'Automated Tally Backup System', 'Twice-daily snapshot backups of accounting data with verification and an off-site copy over a private VPN.', ['VSS snapshot &rarr; verified zip', '14-copy rotation, disk-space guard', 'Resume-able off-site copy (Tailscale)', 'Email alert on any failure'], ['Windows Server', 'PowerShell', 'Tailscale', 'Robocopy']],
-  ['CASE 06', 'IN PROGRESS', 'Multi-Brand Marketplace + App', 'A marketplace web platform with an Android app and online payments for a healthcare product network.', ['Brand, product &amp; order management', 'Admin approvals &amp; token auth', 'Razorpay payments', 'Flutter Android app'], ['React', 'NestJS', 'Prisma', 'Flutter']],
+  ['CASE 06', 'LIVE', 'Remote Access Portal', 'A secure web portal so branch staff reach office systems from anywhere without exposing the servers.', ['Per-user access &amp; approvals', 'Works from any browser', 'Activity log for admins', 'Runs on the company&rsquo;s own server'], ['PHP', 'MySQL', 'Windows Server', 'RDP']],
 ];
+const demos = [
+  ['gst-bill', 'bill.thesunny.in', '🧾', 'GST Bill', 'GST invoices, customers, items and reports in the browser.'],
+  ['tally-web', 'tally.thesunny.in', '📒', 'Tally Web', 'See Tally ledgers, outstanding and vouchers from any browser &mdash; demo company data.'],
+  ['hrms', 'hrms.thesunny.in', '👥', 'HRMS &amp; Payroll', 'Employees, attendance, leave and payroll with statutory components &mdash; sample staff.'],
+  ['endosmart-erp', 'erp.thesunny.in', '🏭', 'EndoSmart ERP', 'Orders, components, inventory, asset bank and staff &mdash; built for a medical-device maker.'],
+  ['tview', 'tview.thesunny.in', '📈', 'TVIEW Receivables', 'Receivables, ageing and follow-ups from Tally data, multi-company &mdash; sample companies.'],
+];
+const demoCard = ([slug, host, ic, t, d], i) => `<article class="index-card demo-card reveal"><span class="pin ${['', 'g', 'b', 'y'][i % 4]}"></span><span class="icon">${ic}</span>
+  <h3>${t}</h3><p>${d}</p><p class="demo-host">${host}</p>
+  <a class="btn btn-brass brass" data-demo-host="${host}" href="/signup.html">Try free for 90 days &rarr;</a></article>`;
 const keycaps = [
   ['Windows Server', 'IIS · RDP', 'dark'], ['Linux', 'Ubuntu', 'dark'], ['Docker', 'Compose', 'dark'], ['Oracle Cloud', 'OCI', 'accent'],
   ['Mailcow', 'Postfix · Dovecot', ''], ['Cloudflare', 'DNS · SSL', ''], ['Tailscale', 'VPN', ''], ['PowerShell', 'automation', 'dark'],
@@ -218,9 +230,16 @@ pages.services = head('Services — Sunny Kumar | IT Infrastructure, Email, Clou
 </div></section>
 ${cta}` + foot;
 
-pages.projects = head('Projects — Sunny Kumar | Case Files', 'Projects by Sunny Kumar: cloud mail migration, Tally sync platform, ERP, HRMS, automated backups and a marketplace app.', 'projects') + `
-<section class="page-hero"><div class="wrap">${plaque('Case Files')}<h1 class="gold-foil">Projects from the filing cabinet</h1><p>Client names are kept private &mdash; the work speaks for itself.</p></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap"><div class="folders">${projects.map(folder).join('')}</div></div></section>
+pages.projects = head('Projects — Sunny Kumar | Live Demos & Case Files', 'Try Sunny Kumar\'s projects free for 90 days: GST Bill, Tally Web, HRMS & Payroll, EndoSmart ERP and TVIEW receivables. Plus case files.', 'projects') + `
+<section class="page-hero"><div class="wrap">${plaque('Projects')}<h1 class="gold-foil">Try my projects &mdash; free for 90 days</h1><p>Sign up once and open every demo below on its own address. Demo data only &mdash; no real company data.</p></div></section>
+<section class="section" style="padding-top:20px"><div class="wrap">
+ <div class="cork"><div class="cards">${demos.map(demoCard).join('')}</div></div>
+ <p style="text-align:center;margin-top:30px"><a class="btn btn-leather" href="/plans.html">See plans after the trial &rarr;</a></p>
+</div></section>
+<section class="section"><div class="wrap">
+ <div class="section-title">${plaque('Case Files')}<h2 class="gold-foil" style="margin-top:16px">How they were built</h2><p>Client names are kept private &mdash; the work speaks for itself.</p></div>
+ <div class="folders">${projects.map(folder).join('')}</div>
+</div></section>
 ${cta}` + foot;
 
 pages.experience = head('Experience — Sunny Kumar | Resume', 'Experience and skills of Sunny Kumar, I.T. professional: infrastructure, cloud, email, Tally/ERP and web development.', 'experience') + `
@@ -255,7 +274,7 @@ pages.contact = head('Contact — Sunny Kumar | info@thesunny.in', 'Contact Sunn
    <div><label for="f-email">You can reply to</label><input id="f-email" name="email" type="email" required maxlength="120" autocomplete="email"></div></div>
   <div class="row"><div><label for="f-phone">Phone (optional)</label><input id="f-phone" name="phone" type="tel" maxlength="25" autocomplete="tel"></div>
    <div><label for="f-topic">I need help with</label><select id="f-topic" name="topic">
-    <option>Business email</option><option>Servers / IT support</option><option>Cloud hosting / DNS</option><option>Web or app development</option><option>Tally / ERP integration</option><option>Backups &amp; security</option><option>Something else</option></select></div></div>
+    <option>Business email</option><option>Servers / IT support</option><option>Cloud hosting / DNS</option><option>Web or app development</option><option>Tally / ERP integration</option><option>Backups &amp; security</option><option>Plan / subscription</option><option>Something else</option></select></div></div>
   <label for="f-msg">Here&rsquo;s what&rsquo;s going on</label><textarea id="f-msg" name="message" required minlength="10" maxlength="5000"></textarea>
   <div class="captcha"><div><label for="f-cap">Quick check &mdash; what is <span class="q" id="cap-q">&hellip;</span> ?</label><input id="f-cap" name="captcha" inputmode="numeric" required maxlength="3" autocomplete="off"></div><button type="button" class="redo" id="cap-redo">new sum</button><input type="hidden" name="ctoken" value=""></div>
   <div class="sign"><span class="handwrite">Thanks!</span><button class="btn btn-brass brass" type="submit">Seal &amp; send &rarr;</button></div>
@@ -272,13 +291,56 @@ pages.contact = head('Contact — Sunny Kumar | info@thesunny.in', 'Contact Sunn
 pages['404'] = head('Page not found — Sunny Kumar', 'This page could not be found.', '404') + `
 <section class="page-hero"><div class="wrap">${plaque('Error 404')}<h1 class="gold-foil">This file is missing from the cabinet</h1><p>The page you were looking for isn&rsquo;t here.</p><p style="margin-top:26px"><a class="btn btn-brass brass" href="/">Back to the desk &rarr;</a></p></div></section>` + foot;
 
+const acct = (h1, intro, body) => `<section class="page-hero"><div class="wrap">${plaque(h1)}<h1 class="gold-foil">${intro}</h1></div></section>
+<section class="section" style="padding-top:20px"><div class="wrap">${body}</div></section>`;
+const status = '<p id="acct-status" class="letter-status" role="status" aria-live="polite" hidden></p>';
+const capRow = '<div class="captcha"><div><label for="f-cap">Quick check &mdash; what is <span class="q" id="cap-q">&hellip;</span> ?</label><input id="f-cap" name="captcha" inputmode="numeric" required maxlength="3" autocomplete="off"></div><button type="button" class="redo" id="cap-redo">new sum</button><input type="hidden" name="ctoken" value=""></div>';
+const form = (id, inner, btn) => `<form class="letter paper acct-form reveal" id="${id}" novalidate>${inner}<div class="sign"><span class="handwrite">thesunny.in</span><button class="btn btn-brass brass" type="submit">${btn}</button></div>${status}</form>`;
+const fld = (id, label, attrs) => `<label for="${id}">${label}</label><input id="${id}" ${attrs}>`;
+pages.signup = head('Sign up — thesunny.in | 90-day free trial', 'Create a free thesunny.in account and try every project demo for 90 days.', 'signup', '<meta name="robots" content="noindex">\n') + acct('Sign up', 'Start your 90-day free trial', form('signup-form',
+  fld('f-name', 'Your name', 'name="name" required minlength="2" maxlength="80" autocomplete="name"') + fld('f-email', 'Email', 'name="email" type="email" required maxlength="120" autocomplete="email"') +
+  fld('f-pass', 'Password (8+ characters)', 'name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"') + capRow +
+  '<p class="handwrite" style="font-size:.85rem;margin-top:14px">By signing up you accept the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>. Already have an account? <a href="/login.html">Log in</a></p>', 'Create account &rarr;')) + foot;
+pages.login = head('Log in — thesunny.in', 'Log in to your thesunny.in desk.', 'login', '<meta name="robots" content="noindex">\n') + acct('Log in', 'Welcome back to your desk', form('login-form',
+  fld('f-email', 'Email', 'name="email" type="email" required maxlength="120" autocomplete="email"') + fld('f-pass', 'Password', 'name="password" type="password" required autocomplete="current-password"') +
+  '<p class="handwrite" style="font-size:.85rem;margin-top:14px"><a href="/forgot.html">Forgot password?</a> &middot; New here? <a href="/signup.html">Start a free trial</a></p>', 'Log in &rarr;')) + foot;
+pages.verify = head('Confirm email — thesunny.in', 'Confirm your thesunny.in email.', 'verify', '<meta name="robots" content="noindex">\n') + acct('Confirm email', 'Confirming your email&hellip;', `<div class="letter paper">${status}<p style="margin-top:18px"><a class="btn btn-brass brass" href="/login.html">Log in &rarr;</a></p></div>`) + foot;
+pages.forgot = head('Forgot password — thesunny.in', 'Reset your thesunny.in password.', 'forgot', '<meta name="robots" content="noindex">\n') + acct('Password', 'Forgot your password?', form('forgot-form', fld('f-email', 'Your account email', 'name="email" type="email" required maxlength="120" autocomplete="email"'), 'Send reset link &rarr;')) + foot;
+pages.reset = head('New password — thesunny.in', 'Set a new thesunny.in password.', 'reset', '<meta name="robots" content="noindex">\n') + acct('Password', 'Choose a new password', form('reset-form', fld('f-pass', 'New password (8+ characters)', 'name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"'), 'Save password &rarr;')) + foot;
+pages.desk = head('My desk — thesunny.in', 'Your thesunny.in trial, plan and project demos.', 'desk', '<meta name="robots" content="noindex">\n') + acct('My Desk', 'Hello<span id="desk-name"></span>', `
+ ${status}
+ <div class="desk-grid">
+  <div class="gauge leather"><div class="dial"><span class="needle" id="desk-needle"></span><span class="hub"></span><span class="val" id="desk-days">&hellip;</span></div><h3 class="embossed" id="desk-state">Loading&hellip;</h3><p id="desk-ends"></p></div>
+  <div class="leather"><span class="eyebrow">Your projects</span><div id="desk-projects" class="desk-projects"></div>
+   <p style="margin-top:22px"><a class="btn btn-leather" href="/plans.html" id="desk-plans">Plans</a> <button class="btn btn-leather" type="button" id="desk-logout">Log out</button></p></div>
+ </div>`) + foot;
+pages.plans = head('Plans — thesunny.in | after your free trial', 'Plans to keep using Sunny Kumar\'s project demos after the 90-day free trial.', 'plans') + acct('Plans', 'Keep your desk open after the trial', `
+ <p style="text-align:center;margin:-10px 0 30px">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
+ <div class="gauges plans" id="plans-list"></div>`) + foot;
+pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name="robots" content="noindex, nofollow">\n') + acct('Admin', 'Owner desk', `
+ <form class="letter paper acct-form" id="admin-login" novalidate>
+  <label for="a-user">User</label><input id="a-user" name="user" required autocomplete="username">
+  <label for="a-pass">Password</label><input id="a-pass" name="password" type="password" required autocomplete="current-password">
+  <label for="a-code">6-digit code (Google Authenticator)</label><input id="a-code" name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code">
+  <div class="sign"><span class="handwrite">owner only</span><button class="btn btn-brass brass" type="submit">Open &rarr;</button></div>${status}
+ </form>
+ <div id="admin-app" hidden>
+  <div class="admin-tabs"><button class="key active" data-tab="users">Users</button><button class="key" data-tab="plans">Plans</button><button class="key" data-tab="payments">Payments</button><button class="key" data-tab="settings">Settings</button><button class="key" id="admin-logout">Log out</button></div>
+  <p id="admin-msg" class="letter-status" role="status" aria-live="polite" hidden></p>
+  <div class="paper admin-panel" id="admin-panel"></div>
+ </div>`) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
 const legal = (h1, intro, body) => `<section class="page-hero"><div class="wrap">${plaque(h1)}<h1 class="gold-foil">${intro}</h1></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026</p>${body}</article></div></section>`;
+<section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026 (accounts &amp; plans added)</p>${body}</article></div></section>`;
 pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `
  <p>This website, <b>thesunny.in</b>, is run by Sunny Kumar (&ldquo;I&rdquo;, &ldquo;me&rdquo;). I collect as little personal data as possible. This page explains what is collected and why.</p>
  <h2>1. When you write me a letter</h2>
  <p>The contact form asks for your name, email, optional phone number, a topic and your message. This is sent by email to <a href="mailto:info@thesunny.in">info@thesunny.in</a> only so that I can reply to you. Your IP address and the time are added to the email to help stop spam.</p>
  <ul><li>I do not sell, rent or share these details for marketing.</li><li>Letters are kept in my mailbox for as long as needed to handle your request, then deleted on request.</li></ul>
+ <h2>1b. Your account (project demos)</h2>
+ <p>If you sign up to try the project demos, I store your name, email, a securely hashed password (I can never see it), your trial and plan dates, and payments you make. This is used only to run your account, send account emails (confirmation, password reset, trial and plan reminders) and keep payment records required by law.</p>
+ <ul><li>Demos use sample data only. Do not enter real personal or business data into a demo; demo data is reset regularly.</li>
+ <li>A login cookie (<code>ts_sess</code>) keeps you signed in for up to 30 days across thesunny.in and its demo addresses (for example bill.thesunny.in).</li>
+ <li>You can ask me to delete your account at any time; payment records are kept as long as tax law requires.</li></ul>
  <h2>2. Cookies and browser storage</h2>
  <ul><li><b>Essential:</b> the desk-lamp switch and your cookie choice are saved in your browser (localStorage). They never leave your device.</li>
  <li><b>Analytics (optional):</b> only if you press &ldquo;Accept analytics&rdquo;, Google Analytics 4 (loaded through Google Tag Manager) sets cookies (<code>_ga</code>, <code>_ga_*</code>) to count visits, pages viewed and button clicks. IP addresses are not stored by GA4. You can change your choice any time with <b>Cookie settings</b> in the footer.</li></ul>
@@ -294,6 +356,14 @@ pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use f
  <p>By using <b>thesunny.in</b> you agree to these terms. If you do not agree, please do not use the site.</p>
  <h2>1. About this site</h2>
  <p>This is the personal portfolio of Sunny Kumar, an I.T. professional. It describes services and past work. Project descriptions are kept general and client names are not disclosed.</p>
+ <h2>1b. Accounts, free trial and plans</h2>
+ <ul><li>One account per person. Keep your password private; you are responsible for activity on your account.</li>
+ <li>New accounts get a free trial (currently 90 days) of all project demos, starting when you confirm your email.</li>
+ <li>After the trial, access continues only with a paid plan. Plan prices, durations and included projects are shown on the <a href="/plans.html">Plans</a> page and may change; a change never affects a plan you already paid for.</li>
+ <li>Payment is currently by UPI or bank transfer, confirmed by me; your plan starts on the day it is switched on.</li>
+ <li><b>Refunds:</b> you can ask for a full refund within 7 days of payment if you have not used the demos after paying.</li>
+ <li>Demos run on sample data that is reset regularly. They are for trying the software, not for storing real business records.</li>
+ <li>I may suspend an account that is misused (for example attacks, spam or sharing logins).</li></ul>
  <h2>2. No automatic contract</h2>
  <p>Information on this site is not an offer. Any work is agreed separately in writing (email or quotation) with scope, price and timeline.</p>
  <h2>3. Using the contact form</h2>
@@ -315,7 +385,7 @@ for (const [name, html] of Object.entries(pages)) fs.writeFileSync(path.join(OUT
 fs.writeFileSync(path.join(OUT, 'img', 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3dd9a"/><stop offset=".5" stop-color="#c9a24a"/><stop offset="1" stop-color="#6f5419"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="12" fill="#1f3d2b"/><rect x="6" y="6" width="52" height="52" rx="9" fill="none" stroke="url(#g)" stroke-width="3" stroke-dasharray="4 3"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="26" fill="url(#g)">SK</text></svg>`);
 fs.writeFileSync(path.join(OUT, 'robots.txt'), 'User-agent: *\nAllow: /\nSitemap: https://thesunny.in/sitemap.xml\n');
 const today = new Date().toISOString().slice(0, 10);
-fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...NAV, ...LEGAL].map(([p]) => `<url><loc>${url(p)}</loc><lastmod>${today}</lastmod><priority>${p === 'index' ? '1.0' : LEGAL.some(l => l[0] === p) ? '0.3' : '0.8'}</priority></url>`).join('\n')}\n</urlset>\n`);
+fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...NAV, ['plans'], ...LEGAL].map(([p]) => `<url><loc>${url(p)}</loc><lastmod>${today}</lastmod><priority>${p === 'index' ? '1.0' : LEGAL.some(l => l[0] === p) ? '0.3' : '0.8'}</priority></url>`).join('\n')}\n</urlset>\n`);
 fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Sunny Kumar — I.T. Professional', short_name: 'Sunny Kumar', start_url: '/', display: 'standalone', background_color: '#3a2211', theme_color: '#3a2211',
   icons: [{ src: '/img/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] }, null, 1));
 // favicon.ico = PNG-in-ICO (16, 32, 48)
