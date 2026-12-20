@@ -3,7 +3,7 @@ services:
     image: nginx:1.27-alpine
     container_name: thesunny-web
     restart: unless-stopped
-    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro"]
+    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro", "./tview:/var/www/tview-root:ro"]
     depends_on: [php]
     networks: [mailcow]
   php:
@@ -59,7 +59,25 @@ services:
     volumes: ["./hrms-db:/var/lib/postgresql/data"]
     mem_limit: 512m
     networks: [hrms]
+  # TVIEW demo (tview.thesunny.in): same PHP image as the bill demo, own MariaDB, invented companies rebuilt nightly
+  tview-php:
+    image: thesunny-bill-php:1
+    container_name: thesunny-tview-php
+    restart: unless-stopped
+    volumes: ["./tview:/var/www/tview-root:ro", "./tview-storage:/var/www/tview-root/app/storage", "./secret/tview-db.pass:/run/secrets/tview-db.pass:ro"]
+    depends_on: [tview-db]
+    networks: [mailcow, tview]
+  tview-db:
+    image: mariadb:11.4
+    container_name: thesunny-tview-db
+    restart: unless-stopped
+    command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF", "--skip-name-resolve"]
+    environment: ["MARIADB_DATABASE=tview_demo", "MARIADB_USER=tview_demo", "MARIADB_PASSWORD_FILE=/run/secrets/tview-db.pass", "MARIADB_RANDOM_ROOT_PASSWORD=1"]
+    volumes: ["./tview-db:/var/lib/mysql", "./secret/tview-db.pass:/run/secrets/tview-db.pass:ro"]
+    networks: [tview]
 networks:
+  tview:
+    internal: true
   bill:
     internal: true
   hrms:
