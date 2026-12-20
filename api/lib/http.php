@@ -29,3 +29,8 @@ function body(): array {
 function client_ip(): string { return $_SERVER['HTTP_X_REAL_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'; }
 
 function str_in(array $in, string $k, int $max = 200): string { return trim(mb_substr((string)($in[$k] ?? ''), 0, $max)); }
+
+function header_out(string $name, string $value): void {
+  if (!empty($GLOBALS['TS_TEST'])) { $GLOBALS['TS_HEADERS_OUT'][$name] = $value; return; }
+  header("$name: $value");
+}

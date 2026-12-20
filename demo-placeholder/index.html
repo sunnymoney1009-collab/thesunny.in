@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Demo coming soon — thesunny.in</title>
+<link rel="icon" href="https://thesunny.in/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://thesunny.in/css/style.css">
+</head>
+<body>
+<main><section class="page-hero"><div class="wrap">
+ <span class="plaque brass brushed engraved"><span class="screw l"></span><span class="screw r"></span>Demo desk</span>
+ <h1 class="gold-foil" id="t">This demo is being set up</h1>
+ <p>Your access is active. The live demo for this project is being prepared on this address and will open here soon.</p>
+ <p style="margin-top:26px"><a class="btn btn-brass brass" href="https://thesunny.in/desk.html">Back to my desk &rarr;</a></p>
+</div></section></main>
+<script>
+ var n={bill:'GST Bill',tally:'Tally Web',hrms:'HRMS & Payroll',erp:'EndoSmart ERP',tview:'TVIEW Receivables'}[location.hostname.split('.')[0]];
+ if(n){document.getElementById('t').textContent=n+' demo is being set up';document.title=n+' demo — thesunny.in';}
+</script>
+</body>
+</html>
