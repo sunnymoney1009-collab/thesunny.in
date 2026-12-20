@@ -26,7 +26,7 @@
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/playfair.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/style.css?v=11">
+<link rel="stylesheet" href="/css/style.css?v=12">
 </head>
 <body>
 <header class="site-header">
@@ -51,8 +51,9 @@
 <main>
 <section class="page-hero"><div class="wrap"><span class="plaque brass brushed engraved"><span class="screw l"></span><span class="screw r"></span>Plans</span><h1 class="gold-foil">Keep your desk open after the trial</h1></div></section>
 <section class="section" style="padding-top:20px"><div class="wrap">
- <p style="text-align:center;margin:-10px 0 30px">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
- <div class="gauges plans" id="plans-list"></div></div></section></main>
+ <p id="plans-note" style="text-align:center;margin:-10px 0 30px">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
+ <div class="gauges plans" id="plans-list"></div>
+ <p id="acct-status" class="letter-status" role="status" aria-live="polite" hidden style="text-align:center"></p></div></section></main>
 <footer class="site-footer">
  <div class="wrap">
   <div class="footer-plate brass brushed"><span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
@@ -66,7 +67,7 @@
  <p>&#127850; This site uses one small setting (desk lamp) in your browser. With your OK, it also uses <b>Google Analytics</b> cookies to count visits &mdash; no ads, no selling of data. <a href="/privacy.html">Privacy Policy</a></p>
  <div class="row"><button type="button" class="btn btn-leather" data-consent="denied">Only essential</button><button type="button" class="btn btn-brass brass" data-consent="granted">Accept analytics</button></div>
 </div>
-<script src="/js/main.js?v=11" defer></script>
-<script src="/js/account.js?v=11" defer></script>
+<script src="/js/main.js?v=12" defer></script>
+<script src="/js/account.js?v=12" defer></script>
 </body>
 </html>

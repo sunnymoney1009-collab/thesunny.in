@@ -14,6 +14,9 @@ function routes(): array {
     'GET /api/catalogue' => fn() => catalogue(),
     'GET /api/plans'     => fn() => plans_public(),
     'GET /api/auth-check'=> fn() => auth_check((string)($_SERVER['HTTP_HOST'] ?? '')),
+    'POST /api/pay/order'  => fn() => pay_order($in()),
+    'POST /api/pay/verify' => fn() => pay_verify($in()),
+    'POST /api/pay/webhook'=> fn() => pay_webhook((string)file_get_contents('php://input'), (string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? '')),
     // owner admin
     'POST /api/admin/login'        => fn() => admin_login($in()),
     'POST /api/admin/logout'       => function () { require_admin(true); return admin_logout(); },

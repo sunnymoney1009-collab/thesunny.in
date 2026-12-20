@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS sessions (id_hash TEXT PRIMARY KEY, user_id INTEGER N
 CREATE TABLE IF NOT EXISTS rate (key TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_key ON rate (key, ts);
 SQL);
+  // Phase 2: Razorpay payment id on payments (added to existing databases once)
+  $cols = array_column($db->query('PRAGMA table_info(payments)')->fetchAll(), 'name');
+  if (!in_array('pay_id', $cols, true)) $db->exec('ALTER TABLE payments ADD COLUMN pay_id TEXT');
+  $db->exec('CREATE INDEX IF NOT EXISTS payments_ref ON payments (ref)');
 }
 
 function seed(PDO $db): void {
@@ -59,4 +63,7 @@ function setting(string $key, ?string $default = null): ?string {
   $st = db()->prepare('SELECT value FROM settings WHERE key = ?'); $st->execute([$key]);
   $v = $st->fetchColumn();
   return $v === false ? $default : $v;
+}
+function setting_set(string $key, string $value): void {
+  db()->prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')->execute([$key, $value]);
 }

@@ -87,12 +87,28 @@ function payment_add_manual(array $in): array {
   return ['ok' => true];
 }
 
-function settings_get(): array { return ['ok' => true, 'settings' => ['trial_days' => (int)setting('trial_days', '90'), 'reminders' => setting('reminders', 'on')]]; }
+// Razorpay secrets are write-only: the admin page only learns whether they are set.
+function settings_get(): array {
+  return ['ok' => true, 'settings' => ['trial_days' => (int)setting('trial_days', '90'), 'reminders' => setting('reminders', 'on'),
+    'online_pay' => setting('online_pay', 'off'), 'rzp_key_id' => (string)setting('rzp_key_id', ''),
+    'rzp_secret_set' => (string)setting('rzp_key_secret', '') !== '', 'rzp_webhook_set' => (string)setting('rzp_webhook_secret', '') !== '',
+    'webhook_url' => 'https://thesunny.in/api/pay/webhook']];
+}
 function settings_save(array $in): array {
   $d = (int)($in['trial_days'] ?? 0);
   if ($d < 1 || $d > 365) return ['ok' => false, 'msg' => 'Trial days must be 1–365.'];
   $rem = ($in['reminders'] ?? 'on') === 'off' ? 'off' : 'on';
-  $st = db()->prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
-  $st->execute(['trial_days', (string)$d]); $st->execute(['reminders', $rem]);
+  $keyId = str_in($in, 'rzp_key_id', 60);
+  if ($keyId !== '' && !preg_match('/^rzp_(test|live)_[A-Za-z0-9]{6,40}$/', $keyId)) return ['ok' => false, 'msg' => 'Razorpay Key Id looks wrong (it starts with rzp_live_ or rzp_test_).'];
+  $secret = str_in($in, 'rzp_key_secret', 100); $wh = str_in($in, 'rzp_webhook_secret', 100);
+  if (($secret !== '' && !preg_match('/^[A-Za-z0-9]{10,100}$/', $secret)) || ($wh !== '' && strlen($wh) < 8))
+    return ['ok' => false, 'msg' => 'Key Secret or Webhook Secret looks wrong.'];
+  $online = ($in['online_pay'] ?? 'off') === 'on' ? 'on' : 'off';
+  $haveSecret = $secret !== '' || (string)setting('rzp_key_secret', '') !== '';
+  $haveWh = $wh !== '' || (string)setting('rzp_webhook_secret', '') !== '';
+  if ($online === 'on' && ($keyId === '' || !$haveSecret || !$haveWh)) return ['ok' => false, 'msg' => 'Add Key Id, Key Secret and Webhook Secret before turning online payment on.'];
+  setting_set('trial_days', (string)$d); setting_set('reminders', $rem); setting_set('rzp_key_id', $keyId); setting_set('online_pay', $online);
+  if ($secret !== '') setting_set('rzp_key_secret', $secret);
+  if ($wh !== '') setting_set('rzp_webhook_secret', $wh);
   return ['ok' => true];
 }
