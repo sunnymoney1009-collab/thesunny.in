@@ -15,7 +15,8 @@ function cookie_set(string $name, string $value, int $expires): void {
   if (!empty($GLOBALS['TS_TEST'])) { $GLOBALS['TS_COOKIE_OUT'][$name] = $value; return; }
   // member cookie is shared with the demo subdomains; the admin cookie stays on thesunny.in only
   $opt = ['expires' => $expires, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => $name === 'ts_admin' ? 'Strict' : 'Lax'];
-  if ($name === SESSION_COOKIE) $opt['domain'] = '.thesunny.in';
+  $dom = getenv('TS_COOKIE_DOMAIN'); if ($dom === false) $dom = '.thesunny.in'; // empty = host-only (local dev)
+  if ($name === SESSION_COOKIE && $dom !== '') $opt['domain'] = $dom;
   setcookie($name, $value, $opt);
 }
 function header_get(string $name): ?string {
