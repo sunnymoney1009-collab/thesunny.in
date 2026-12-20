@@ -3,7 +3,7 @@ services:
     image: nginx:1.27-alpine
     container_name: thesunny-web
     restart: unless-stopped
-    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro"]
+    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro"]
     depends_on: [php]
     networks: [mailcow]
   php:
@@ -13,7 +13,26 @@ services:
     volumes: ["./api:/var/www/api:ro", "./php.ini:/usr/local/etc/php/conf.d/zz-thesunny.ini:ro", "./secret/captcha.key:/run/secrets/captcha.key:ro", "./data:/var/www/data"]
     environment: ["TS_DB=/var/www/data/app.sqlite"]
     networks: [mailcow]
+  # GST Bill demo (bill.thesunny.in): own PHP + own MariaDB on a private network, fake data rebuilt nightly
+  bill-php:
+    build: ./bill/php
+    image: thesunny-bill-php:1
+    container_name: thesunny-bill-php
+    restart: unless-stopped
+    volumes: ["./bill:/var/www/bill-root:ro", "./secret/bill-db.pass:/run/secrets/bill-db.pass:ro"]
+    depends_on: [bill-db]
+    networks: [mailcow, bill]
+  bill-db:
+    image: mariadb:11.4
+    container_name: thesunny-bill-db
+    restart: unless-stopped
+    command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF", "--skip-name-resolve"]
+    environment: ["MARIADB_DATABASE=gstbill_demo", "MARIADB_USER=gstbill_demo", "MARIADB_PASSWORD_FILE=/run/secrets/bill-db.pass", "MARIADB_RANDOM_ROOT_PASSWORD=1"]
+    volumes: ["./bill-db:/var/lib/mysql", "./secret/bill-db.pass:/run/secrets/bill-db.pass:ro"]
+    networks: [bill]
 networks:
+  bill:
+    internal: true
   mailcow:
     external: true
     name: mailcowdockerized_mailcow-network
