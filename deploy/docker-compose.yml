@@ -38,8 +38,31 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     networks: [mailcow]
+  # HRMS demo (hrms.thesunny.in): own Postgres on a private network, invented company rebuilt nightly
+  hrms:
+    build: ./hrms
+    image: thesunny-hrms:1
+    container_name: thesunny-hrms
+    restart: unless-stopped
+    env_file: [./secret/hrms.env]
+    environment: ["DB_HOST=thesunny-hrms-db", "DB_NAME=hrms_demo", "DB_USER=hrms_demo", "CLIENT_URL=https://hrms.thesunny.in"]
+    volumes: ["./hrms-uploads:/srv/server/uploads"]
+    depends_on: [hrms-db]
+    mem_limit: 512m
+    networks: [mailcow, hrms]
+  hrms-db:
+    image: postgres:16-alpine
+    container_name: thesunny-hrms-db
+    restart: unless-stopped
+    env_file: [./secret/hrms.env]
+    environment: ["POSTGRES_DB=hrms_demo", "POSTGRES_USER=hrms_demo", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8"]
+    volumes: ["./hrms-db:/var/lib/postgresql/data"]
+    mem_limit: 512m
+    networks: [hrms]
 networks:
   bill:
+    internal: true
+  hrms:
     internal: true
   mailcow:
     external: true
