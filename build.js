@@ -330,12 +330,17 @@ pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name
   <div class="paper admin-panel" id="admin-panel"></div>
  </div>`) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
 const legal = (h1, intro, body) => `<section class="page-hero"><div class="wrap">${plaque(h1)}<h1 class="gold-foil">${intro}</h1></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026</p>${body}</article></div></section>`;
+<section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026 (accounts &amp; plans added)</p>${body}</article></div></section>`;
 pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `
  <p>This website, <b>thesunny.in</b>, is run by Sunny Kumar (&ldquo;I&rdquo;, &ldquo;me&rdquo;). I collect as little personal data as possible. This page explains what is collected and why.</p>
  <h2>1. When you write me a letter</h2>
  <p>The contact form asks for your name, email, optional phone number, a topic and your message. This is sent by email to <a href="mailto:info@thesunny.in">info@thesunny.in</a> only so that I can reply to you. Your IP address and the time are added to the email to help stop spam.</p>
  <ul><li>I do not sell, rent or share these details for marketing.</li><li>Letters are kept in my mailbox for as long as needed to handle your request, then deleted on request.</li></ul>
+ <h2>1b. Your account (project demos)</h2>
+ <p>If you sign up to try the project demos, I store your name, email, a securely hashed password (I can never see it), your trial and plan dates, and payments you make. This is used only to run your account, send account emails (confirmation, password reset, trial and plan reminders) and keep payment records required by law.</p>
+ <ul><li>Demos use sample data only. Do not enter real personal or business data into a demo; demo data is reset regularly.</li>
+ <li>A login cookie (<code>ts_sess</code>) keeps you signed in for up to 30 days across thesunny.in and its demo addresses (for example bill.thesunny.in).</li>
+ <li>You can ask me to delete your account at any time; payment records are kept as long as tax law requires.</li></ul>
  <h2>2. Cookies and browser storage</h2>
  <ul><li><b>Essential:</b> the desk-lamp switch and your cookie choice are saved in your browser (localStorage). They never leave your device.</li>
  <li><b>Analytics (optional):</b> only if you press &ldquo;Accept analytics&rdquo;, Google Analytics 4 (loaded through Google Tag Manager) sets cookies (<code>_ga</code>, <code>_ga_*</code>) to count visits, pages viewed and button clicks. IP addresses are not stored by GA4. You can change your choice any time with <b>Cookie settings</b> in the footer.</li></ul>
@@ -351,6 +356,14 @@ pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use f
  <p>By using <b>thesunny.in</b> you agree to these terms. If you do not agree, please do not use the site.</p>
  <h2>1. About this site</h2>
  <p>This is the personal portfolio of Sunny Kumar, an I.T. professional. It describes services and past work. Project descriptions are kept general and client names are not disclosed.</p>
+ <h2>1b. Accounts, free trial and plans</h2>
+ <ul><li>One account per person. Keep your password private; you are responsible for activity on your account.</li>
+ <li>New accounts get a free trial (currently 90 days) of all project demos, starting when you confirm your email.</li>
+ <li>After the trial, access continues only with a paid plan. Plan prices, durations and included projects are shown on the <a href="/plans.html">Plans</a> page and may change; a change never affects a plan you already paid for.</li>
+ <li>Payment is currently by UPI or bank transfer, confirmed by me; your plan starts on the day it is switched on.</li>
+ <li><b>Refunds:</b> you can ask for a full refund within 7 days of payment if you have not used the demos after paying.</li>
+ <li>Demos run on sample data that is reset regularly. They are for trying the software, not for storing real business records.</li>
+ <li>I may suspend an account that is misused (for example attacks, spam or sharing logins).</li></ul>
  <h2>2. No automatic contract</h2>
  <p>Information on this site is not an offer. Any work is agreed separately in writing (email or quotation) with scope, price and timeline.</p>
  <h2>3. Using the contact form</h2>

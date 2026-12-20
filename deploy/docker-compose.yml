@@ -10,7 +10,8 @@ services:
     image: php:8.3-fpm-alpine
     container_name: thesunny-php
     restart: unless-stopped
-    volumes: ["./api:/var/www/api:ro", "./php.ini:/usr/local/etc/php/conf.d/zz-thesunny.ini:ro", "./secret/captcha.key:/run/secrets/captcha.key:ro"]
+    volumes: ["./api:/var/www/api:ro", "./php.ini:/usr/local/etc/php/conf.d/zz-thesunny.ini:ro", "./secret/captcha.key:/run/secrets/captcha.key:ro", "./data:/var/www/data"]
+    environment: ["TS_DB=/var/www/data/app.sqlite"]
     networks: [mailcow]
 networks:
   mailcow:
