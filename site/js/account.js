@@ -90,12 +90,43 @@
 
   // plans page
   if (page === 'plans') {
+    const contactLink = p => `/contact.html?topic=plan&plan=${encodeURIComponent(p.name)}`;
+    const loadCheckout = () => window.Razorpay ? Promise.resolve() : new Promise((ok, bad) => {
+      const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s);
+    });
+    const pay = async (p, btn) => {
+      const me = await mePromise;
+      if (!me.ok) { location.href = '/login.html?next=/plans.html'; return; }
+      btn.disabled = true; say('Starting secure payment…', 'ok');
+      try {
+        const o = await api('/api/pay/order', { plan_id: p.id });
+        if (!o.ok) { say(o.msg || 'Payment could not start.', 'err'); return; }
+        await loadCheckout();
+        new window.Razorpay({
+          key: o.key_id, order_id: o.order_id, amount: o.amount, currency: o.currency, name: 'thesunny.in', description: o.plan + ' plan',
+          prefill: { name: o.name, email: o.email }, theme: { color: '#3a2211' },
+          handler: async r => {
+            say('Confirming payment…', 'ok');
+            const v = await api('/api/pay/verify', r);
+            say(v.msg || (v.ok ? 'Payment received.' : 'Payment could not be confirmed.'), v.ok ? 'ok' : 'err');
+            if (v.ok) setTimeout(() => { location.href = '/desk.html'; }, 1500);
+          },
+          modal: { ondismiss: () => say('Payment window closed. Nothing was charged.', 'err') },
+        }).open();
+      } catch (e) { say('Payment window could not load. Check your connection and try again.', 'err'); }
+      finally { btn.disabled = false; }
+    };
     api('/api/plans').then(j => {
-      $('#plans-list').innerHTML = (j.plans || []).map(p => `<div class="leather reveal in"><span class="eyebrow">${esc(p.days)} days</span>
+      const list = j.plans || [];
+      const note = $('#plans-note');
+      if (note && j.online) note.innerHTML = 'Every new account gets <b>90 days free</b>. After that, pick a plan and pay securely online (UPI, cards, net banking via Razorpay). Prefer bank transfer? <a href="/contact.html?topic=plan">Write to me</a>.';
+      $('#plans-list').innerHTML = list.map((p, i) => `<div class="leather reveal in"><span class="eyebrow">${esc(p.days)} days</span>
         <h3 class="embossed" style="font-size:1.6rem;margin:8px 0">${esc(p.name)}</h3>
         <p class="plan-price">₹${esc(p.price_rupees.toLocaleString('en-IN'))}</p>
         <ul class="plan-list">${p.projects.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-        <a class="btn btn-brass brass" href="/contact.html?topic=plan&plan=${encodeURIComponent(p.name)}">Choose ${esc(p.name)} →</a></div>`).join('') || '<p>No plans right now.</p>';
+        ${j.online ? `<button type="button" class="btn btn-brass brass" data-pay="${i}">Pay ₹${esc(p.price_rupees.toLocaleString('en-IN'))} →</button>`
+                   : `<a class="btn btn-brass brass" href="${contactLink(p)}">Choose ${esc(p.name)} →</a>`}</div>`).join('') || '<p>No plans right now.</p>';
+      document.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => pay(list[+b.dataset.pay], b)));
     });
   }
 

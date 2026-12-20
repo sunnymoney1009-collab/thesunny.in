@@ -7,7 +7,7 @@ putenv('TS_DB=:memory:');
 foreach (glob(__DIR__ . '/../api/lib/*.php') as $lib) require_once $lib;
 
 function reset_test_state(): void {
-  foreach (['TS_PDO', 'TS_NOW', 'TS_COOKIE_IN', 'TS_COOKIE_OUT', 'TS_HEADERS_IN', 'TS_HEADERS_OUT', 'TS_BODY'] as $k) unset($GLOBALS[$k]);
+  foreach (['TS_PDO', 'TS_NOW', 'TS_COOKIE_IN', 'TS_COOKIE_OUT', 'TS_HEADERS_IN', 'TS_HEADERS_OUT', 'TS_BODY', 'TS_RZP_FAKE', 'TS_RZP_CALLS'] as $k) unset($GLOBALS[$k]);
   $GLOBALS['TS_MAIL_FAKE'] = [];
   fresh_db();
 }

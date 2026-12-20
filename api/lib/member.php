@@ -28,5 +28,5 @@ function plans_public(): array {
     $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'price_rupees' => $p['price_paise'] % 100 ? round($p['price_paise'] / 100, 2) : intdiv((int)$p['price_paise'], 100),
               'price_paise' => (int)$p['price_paise'], 'days' => (int)$p['days'], 'projects' => array_values(array_filter(array_map(fn($s) => $titles[$s] ?? null, $slugs)))];
   }
-  return ['ok' => true, 'plans' => $out];
+  return ['ok' => true, 'plans' => $out, 'online' => pay_online()];
 }

@@ -1,7 +1,7 @@
 // Builds the static site pages into ./site (node build.js). Shared header/footer live here.
 const fs = require('fs'), path = require('path');
 const OUT = path.join(__dirname, 'site');
-const V = '11';
+const V = '12';
 // GA4 Measurement ID (e.g. 'G-XXXXXXXXXX'). Empty = analytics off. Loads only after the visitor accepts cookies.
 const GA_ID = 'G-162KZDJS7N';
 // Google Tag Manager container (GA4 tags are configured inside GTM). Loads only after consent.
@@ -315,8 +315,9 @@ pages.desk = head('My desk — thesunny.in', 'Your thesunny.in trial, plan and p
    <p style="margin-top:22px"><a class="btn btn-leather" href="/plans.html" id="desk-plans">Plans</a> <button class="btn btn-leather" type="button" id="desk-logout">Log out</button></p></div>
  </div>`) + foot;
 pages.plans = head('Plans — thesunny.in | after your free trial', 'Plans to keep using Sunny Kumar\'s project demos after the 90-day free trial.', 'plans') + acct('Plans', 'Keep your desk open after the trial', `
- <p style="text-align:center;margin:-10px 0 30px">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
- <div class="gauges plans" id="plans-list"></div>`) + foot;
+ <p id="plans-note" style="text-align:center;margin:-10px 0 30px">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
+ <div class="gauges plans" id="plans-list"></div>
+ <p id="acct-status" class="letter-status" role="status" aria-live="polite" hidden style="text-align:center"></p>`) + foot;
 pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name="robots" content="noindex, nofollow">\n') + acct('Admin', 'Owner desk', `
  <form class="letter paper acct-form" id="admin-login" novalidate>
   <label for="a-user">User</label><input id="a-user" name="user" required autocomplete="username">
@@ -330,14 +331,14 @@ pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name
   <div class="paper admin-panel" id="admin-panel"></div>
  </div>`) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
 const legal = (h1, intro, body) => `<section class="page-hero"><div class="wrap">${plaque(h1)}<h1 class="gold-foil">${intro}</h1></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026 (accounts &amp; plans added)</p>${body}</article></div></section>`;
+<section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026 (accounts, plans &amp; online payment added)</p>${body}</article></div></section>`;
 pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `
  <p>This website, <b>thesunny.in</b>, is run by Sunny Kumar (&ldquo;I&rdquo;, &ldquo;me&rdquo;). I collect as little personal data as possible. This page explains what is collected and why.</p>
  <h2>1. When you write me a letter</h2>
  <p>The contact form asks for your name, email, optional phone number, a topic and your message. This is sent by email to <a href="mailto:info@thesunny.in">info@thesunny.in</a> only so that I can reply to you. Your IP address and the time are added to the email to help stop spam.</p>
  <ul><li>I do not sell, rent or share these details for marketing.</li><li>Letters are kept in my mailbox for as long as needed to handle your request, then deleted on request.</li></ul>
  <h2>1b. Your account (project demos)</h2>
- <p>If you sign up to try the project demos, I store your name, email, a securely hashed password (I can never see it), your trial and plan dates, and payments you make. This is used only to run your account, send account emails (confirmation, password reset, trial and plan reminders) and keep payment records required by law.</p>
+ <p>If you sign up to try the project demos, I store your name, email, a securely hashed password (I can never see it), your trial and plan dates, and payments you make. This is used only to run your account, send account emails (confirmation, password reset, trial and plan reminders) and keep payment records required by law. Online payments are processed by Razorpay; your card, UPI or bank details go straight to Razorpay and never reach my server &mdash; I only keep the Razorpay order and payment id and the amount.</p>
  <ul><li>Demos use sample data only. Do not enter real personal or business data into a demo; demo data is reset regularly.</li>
  <li>A login cookie (<code>ts_sess</code>) keeps you signed in for up to 30 days across thesunny.in and its demo addresses (for example bill.thesunny.in).</li>
  <li>You can ask me to delete your account at any time; payment records are kept as long as tax law requires.</li></ul>
@@ -360,7 +361,7 @@ pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use f
  <ul><li>One account per person. Keep your password private; you are responsible for activity on your account.</li>
  <li>New accounts get a free trial (currently 90 days) of all project demos, starting when you confirm your email.</li>
  <li>After the trial, access continues only with a paid plan. Plan prices, durations and included projects are shown on the <a href="/plans.html">Plans</a> page and may change; a change never affects a plan you already paid for.</li>
- <li>Payment is currently by UPI or bank transfer, confirmed by me; your plan starts on the day it is switched on.</li>
+ <li>Payment is online through Razorpay (UPI, cards, net banking) when it is switched on, or by UPI/bank transfer confirmed by me. An online payment starts or extends your plan as soon as Razorpay confirms it; a renewal is added to the days you still have.</li>
  <li><b>Refunds:</b> you can ask for a full refund within 7 days of payment if you have not used the demos after paying.</li>
  <li>Demos run on sample data that is reset regularly. They are for trying the software, not for storing real business records.</li>
  <li>I may suspend an account that is misused (for example attacks, spam or sharing logins).</li></ul>

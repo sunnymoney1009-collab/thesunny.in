@@ -73,9 +73,20 @@
       const s = (await api('settings')).settings || {};
       panel.innerHTML = `<form id="set-form"><label>Free trial for new accounts (days) <input name="trial_days" value="${esc(s.trial_days)}" size="4"></label>
         <label><input type="checkbox" name="reminders" ${s.reminders === 'on' ? 'checked' : ''}> Send reminder emails (7 days, 1 day, ended)</label>
-        <p><small>Online payment (Razorpay) comes in the next phase; until then record UPI/bank payments under Payments.</small></p>
+        <h3 style="margin-top:24px">Online payment (Razorpay)</h3>
+        <p><small>From Razorpay Dashboard → Account &amp; Settings → API Keys, and → Webhooks (URL <b>${esc(s.webhook_url)}</b>, events <b>payment.captured</b> and <b>order.paid</b>). Secrets are stored on the server only and are never shown again; leave a secret box empty to keep the saved one.</small></p>
+        <label>Key Id <input name="rzp_key_id" value="${esc(s.rzp_key_id || '')}" placeholder="rzp_live_…" size="28" autocomplete="off"></label>
+        <label>Key Secret <input name="rzp_key_secret" type="password" placeholder="${s.rzp_secret_set ? 'saved ••••••' : 'not set'}" size="28" autocomplete="new-password"></label>
+        <label>Webhook Secret <input name="rzp_webhook_secret" type="password" placeholder="${s.rzp_webhook_set ? 'saved ••••••' : 'not set'}" size="28" autocomplete="new-password"></label>
+        <label><input type="checkbox" name="online_pay" ${s.online_pay === 'on' ? 'checked' : ''}> Show "Pay online" on the Plans page</label>
+        <p><small>Until this is on, the Plans page sends people to the contact form and you record UPI/bank payments under Payments.</small></p>
         <button class="btn btn-brass brass">Save settings</button></form>`;
-      $('#set-form').onsubmit = async e => { e.preventDefault(); const f = e.target; const r = await api('settings', { trial_days: f.trial_days.value, reminders: f.reminders.checked ? 'on' : 'off' }); msg(r.ok ? 'Settings saved.' : r.msg, r.ok ? 'ok' : 'err'); };
+      $('#set-form').onsubmit = async e => {
+        e.preventDefault(); const f = e.target;
+        const r = await api('settings', { trial_days: f.trial_days.value, reminders: f.reminders.checked ? 'on' : 'off', rzp_key_id: f.rzp_key_id.value.trim(),
+          rzp_key_secret: f.rzp_key_secret.value.trim(), rzp_webhook_secret: f.rzp_webhook_secret.value.trim(), online_pay: f.online_pay.checked ? 'on' : 'off' });
+        msg(r.ok ? 'Settings saved.' : r.msg, r.ok ? 'ok' : 'err'); if (r.ok) tabs.settings();
+      };
     },
   };
   const open = async name => {
