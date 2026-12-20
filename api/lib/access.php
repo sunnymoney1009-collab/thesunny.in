@@ -15,7 +15,7 @@ function user_status(array $u): array {
   elseif ($u['plan_id'] && $plan > $t) $state = 'active';
   elseif ($trial > $t) $state = 'trial';
   else $state = 'expired';
-  $ends = $state === 'active' ? $plan : ($state === 'trial' ? $trial : (max($trial, $plan) ?: null));
+  $ends = max($trial, $plan) ?: null; // access lasts until the later of trial and plan
   $left = $ends && $ends > $t ? (int)ceil(($ends - $t) / 86400) : 0;
   return ['state' => $state, 'ends' => $ends, 'days_left' => $left];
 }

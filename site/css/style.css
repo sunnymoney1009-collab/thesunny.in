@@ -455,3 +455,17 @@ h1,h2,h3{font-family:var(--serif);line-height:1.15}
 .plan-price{font-family:var(--serif);font-size:2.2rem;color:#f3dd9a;margin:6px 0 10px}
 .plan-list{margin:0 0 20px 18px;color:#dbe8dc;font-size:.92rem;line-height:1.8}
 @media (max-width:760px){.desk-grid{grid-template-columns:1fr}}
+
+/* owner admin */
+.admin-tabs{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-bottom:18px}
+.admin-panel{padding:26px;border-radius:6px;color:var(--ink);overflow:hidden}
+.admin-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+.admin-bar input,.admin-bar select,.plan-form input,.plan-form select,#set-form input{padding:7px 9px;border:1px solid #b9a888;border-radius:4px;background:#fffaf0;font:inherit;color:var(--ink)}
+.admin-table{overflow-x:auto}
+.admin-table table{width:100%;border-collapse:collapse;font-size:.9rem}
+.admin-table th,.admin-table td{padding:9px 8px;border-bottom:1px dashed #b9a888;text-align:left;vertical-align:top}
+.admin-table small{color:#6a5a44}
+.acts button,.acts select{margin:2px;padding:4px 8px;font-size:.8rem;border:1px solid #8a7a64;border-radius:4px;background:#f7ecd2;cursor:pointer;color:var(--ink)}
+.plan-form{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 0;border-bottom:1px dashed #b9a888}
+.plan-demos{display:flex;flex-wrap:wrap;gap:12px;width:100%;font-size:.88rem}
+#set-form label{display:block;margin:12px 0}

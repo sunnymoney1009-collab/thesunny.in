@@ -317,6 +317,18 @@ pages.desk = head('My desk — thesunny.in', 'Your thesunny.in trial, plan and p
 pages.plans = head('Plans — thesunny.in | after your free trial', 'Plans to keep using Sunny Kumar\'s project demos after the 90-day free trial.', 'plans') + acct('Plans', 'Keep your desk open after the trial', `
  <p style="text-align:center;margin:-10px 0 30px">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
  <div class="gauges plans" id="plans-list"></div>`) + foot;
+pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name="robots" content="noindex, nofollow">\n') + acct('Admin', 'Owner desk', `
+ <form class="letter paper acct-form" id="admin-login" novalidate>
+  <label for="a-user">User</label><input id="a-user" name="user" required autocomplete="username">
+  <label for="a-pass">Password</label><input id="a-pass" name="password" type="password" required autocomplete="current-password">
+  <label for="a-code">6-digit code (Google Authenticator)</label><input id="a-code" name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code">
+  <div class="sign"><span class="handwrite">owner only</span><button class="btn btn-brass brass" type="submit">Open &rarr;</button></div>${status}
+ </form>
+ <div id="admin-app" hidden>
+  <div class="admin-tabs"><button class="key active" data-tab="users">Users</button><button class="key" data-tab="plans">Plans</button><button class="key" data-tab="payments">Payments</button><button class="key" data-tab="settings">Settings</button><button class="key" id="admin-logout">Log out</button></div>
+  <p id="admin-msg" class="letter-status" role="status" aria-live="polite" hidden></p>
+  <div class="paper admin-panel" id="admin-panel"></div>
+ </div>`) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
 const legal = (h1, intro, body) => `<section class="page-hero"><div class="wrap">${plaque(h1)}<h1 class="gold-foil">${intro}</h1></div></section>
 <section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026</p>${body}</article></div></section>`;
 pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `

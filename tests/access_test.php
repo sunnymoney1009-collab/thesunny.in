@@ -41,3 +41,7 @@ function test_auth_check_codes_and_no_store() {
   assert_eq(403, call('auth_check', 'bill.thesunny.in')['_status'], 'expired');
   assert_eq('no-store', $GLOBALS['TS_HEADERS_OUT']['Cache-Control'] ?? '');
 }
+function test_status_ends_is_latest_valid_access() {
+  $p = mkplan(['gst-bill']); $u = mkuser(['trial_ends' => now() + 100 * 86400, 'plan_id' => $p, 'plan_ends' => now() + 30 * 86400]);
+  $s = user_status($u); assert_eq('active', $s['state']); assert_eq(100, $s['days_left']);
+}
