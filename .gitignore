@@ -1,0 +1,6 @@
+deploy/site.tgz
+*.bak-*
+data/
+secret/
+.superpowers/
+assets/*.tmp
