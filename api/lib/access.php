@@ -20,17 +20,9 @@ function user_status(array $u): array {
   return ['state' => $state, 'ends' => $ends, 'days_left' => $left];
 }
 
-function demo_slugs(): array { return db()->query("SELECT slug FROM projects WHERE kind = 'demo' ORDER BY sort")->fetchAll(PDO::FETCH_COLUMN); }
+function demo_slugs(): array { return db()->query("SELECT slug FROM projects WHERE kind IN ('saas','demo') ORDER BY sort")->fetchAll(PDO::FETCH_COLUMN); }
 
-function allowed(array $u, string $slug): bool {
-  if (!in_array($slug, demo_slugs(), true) || !$u['verified_at'] || $u['blocked']) return false;
-  $t = now();
-  if ($u['plan_id'] && (int)$u['plan_ends'] > $t) {
-    $st = db()->prepare('SELECT projects_json FROM plans WHERE id = ?'); $st->execute([$u['plan_id']]);
-    if (in_array($slug, json_decode((string)$st->fetchColumn(), true) ?: [], true)) return true;
-  }
-  return (int)$u['trial_ends'] > $t;
-}
+function allowed(array $u, string $slug): bool { return in_array(project_access($u, $slug)['state'], ['trial', 'active'], true); }
 
 // nginx auth_request target: 204 allowed, 401 not logged in, 403 not allowed. Never cached.
 function auth_check(string $host): never {
@@ -38,5 +30,7 @@ function auth_check(string $host): never {
   $u = current_user();
   if (!$u) json_out(['ok' => false], 401);
   $slug = host_slug($host);
-  json_out(['ok' => $slug && allowed($u, $slug)], $slug && allowed($u, $slug) ? 204 : 403);
+  $ok = $slug && allowed($u, $slug);
+  if ($ok) { try { usage_touch((int)$u['id'], $slug); } catch (Throwable $e) { error_log('usage_touch failed: ' . $e->getMessage()); } } // never let bookkeeping break a demo
+  json_out(['ok' => (bool)$ok], $ok ? 204 : 403);
 }

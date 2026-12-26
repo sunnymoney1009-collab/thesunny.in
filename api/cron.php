@@ -6,4 +6,6 @@ $r = reminders_run();
 db()->prepare('DELETE FROM sessions WHERE expires < ?')->execute([now()]);
 db()->prepare('DELETE FROM tokens WHERE expires < ?')->execute([now() - 7 * 86400]);
 db()->prepare('DELETE FROM rate WHERE ts < ?')->execute([now() - 86400]);
+db()->prepare("UPDATE subscriptions SET status='expired' WHERE status='trial' AND ends < ?")->execute([now()]);
+db()->prepare('DELETE FROM login_history WHERE at < ?')->execute([now() - 90 * 86400]);
 echo date('Y-m-d H:i') . " reminders sent: {$r['sent']}\n";

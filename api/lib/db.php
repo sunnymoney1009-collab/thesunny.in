@@ -16,8 +16,6 @@ CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, em
   verified_at INTEGER, trial_ends INTEGER, plan_id INTEGER, plan_ends INTEGER, blocked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_paise INTEGER NOT NULL, days INTEGER NOT NULL,
   projects_json TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS projects (slug TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('demo','case','soon')),
-  blurb TEXT NOT NULL DEFAULT '', image TEXT, host TEXT, sort INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS payments (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, plan_id INTEGER NOT NULL, amount_paise INTEGER NOT NULL,
   method TEXT NOT NULL CHECK (method IN ('razorpay','manual')), ref TEXT, status TEXT NOT NULL DEFAULT 'paid', created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (id INTEGER PRIMARY KEY, purpose TEXT NOT NULL, user_id INTEGER NOT NULL, hash TEXT NOT NULL UNIQUE,
@@ -29,10 +27,153 @@ CREATE TABLE IF NOT EXISTS sessions (id_hash TEXT PRIMARY KEY, user_id INTEGER N
 CREATE TABLE IF NOT EXISTS rate (key TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_key ON rate (key, ts);
 SQL);
+  migrate_projects($db);
   // Phase 2: Razorpay payment id on payments (added to existing databases once)
   $cols = array_column($db->query('PRAGMA table_info(payments)')->fetchAll(), 'name');
   if (!in_array('pay_id', $cols, true)) $db->exec('ALTER TABLE payments ADD COLUMN pay_id TEXT');
   $db->exec('CREATE INDEX IF NOT EXISTS payments_ref ON payments (ref)');
+  migrate_accounts($db);
+  migrate_sso($db);
+}
+
+// Phase 4: SSO into real per-customer apps. One tenant per user+project; grants are one-time, stored hashed.
+function migrate_sso(PDO $db): void {
+  $db->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS tenants (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_slug TEXT NOT NULL, db_name TEXT, status TEXT NOT NULL DEFAULT 'pending',
+  error TEXT, created_at INTEGER NOT NULL, ready_at INTEGER, size_mb REAL, last_backup INTEGER, UNIQUE(user_id, project_slug));
+CREATE TABLE IF NOT EXISTS sso_grants (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL, project_slug TEXT NOT NULL, tenant_id INTEGER NOT NULL,
+  session_hash TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 0, next TEXT NOT NULL DEFAULT '', expires INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL, ip TEXT);
+SQL);
+  add_column_once($db, 'sso_grants', 'nonce_hash', 'TEXT'); // R7: sha256 of the ts_sso_n browser cookie set by sso_open
+}
+
+// Phase 3: accounts. Guarded ADD COLUMNs plus new tables (several are only used by later tasks).
+function add_column_once(PDO $db, string $table, string $col, string $def): void {
+  $cols = array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name');
+  if (!in_array($col, $cols, true)) $db->exec("ALTER TABLE $table ADD COLUMN $col $def");
+}
+function migrate_accounts(PDO $db): void {
+  add_column_once($db, 'users', 'mobile', 'TEXT');
+  add_column_once($db, 'users', 'role', "TEXT NOT NULL DEFAULT 'customer'");
+  add_column_once($db, 'users', 'google_sub', 'TEXT');
+  foreach (['ip' => 'TEXT', 'ua' => 'TEXT', 'created_at' => 'INTEGER', 'last_seen' => 'INTEGER'] as $c => $d) add_column_once($db, 'sessions', $c, $d);
+  $db->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS otps (user_id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS login_history (id INTEGER PRIMARY KEY, user_id INTEGER, email TEXT NOT NULL, ok INTEGER NOT NULL, reason TEXT NOT NULL, ip TEXT, ua TEXT, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS login_history_user ON login_history (user_id, at);
+CREATE TABLE IF NOT EXISTS subscriptions (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_slug TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('trial','active','expired','revoked')), starts INTEGER NOT NULL, ends INTEGER NOT NULL, plan_id INTEGER, UNIQUE(user_id, project_slug));
+CREATE TABLE IF NOT EXISTS usage (user_id INTEGER NOT NULL, project_slug TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL, PRIMARY KEY(user_id, project_slug, day));
+CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_slug TEXT, subject TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open','answered','closed')), created INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ticket_msgs (id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL, author TEXT NOT NULL CHECK (author IN ('user','admin','padmin')),
+  author_id INTEGER NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, user_id INTEGER, text TEXT NOT NULL, link TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notification_reads (user_id INTEGER NOT NULL, notification_id INTEGER NOT NULL, PRIMARY KEY(user_id, notification_id));
+CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', ip TEXT, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS project_admins (user_id INTEGER NOT NULL, project_slug TEXT NOT NULL, PRIMARY KEY(user_id, project_slug));
+SQL);
+  foreach (['pending_hash', 'pending_name', 'pending_mobile'] as $c) add_column_once($db, 'otps', $c, 'TEXT'); // re-signup details held until the code is confirmed
+}
+
+function projects_ddl(string $name): string {
+  return "CREATE TABLE $name (slug TEXT PRIMARY KEY, title TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('saas','demo','case','soon')), blurb TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+  logo TEXT, screenshots_json TEXT NOT NULL DEFAULT '[]', video_url TEXT, features_json TEXT NOT NULL DEFAULT '[]',
+  benefits_json TEXT NOT NULL DEFAULT '[]', tech_json TEXT NOT NULL DEFAULT '[]', faq_json TEXT NOT NULL DEFAULT '[]', docs_url TEXT,
+  trial_eligible INTEGER NOT NULL DEFAULT 0, app_host TEXT, host TEXT, published INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0, case_json TEXT NOT NULL DEFAULT '{}', updated_at INTEGER NOT NULL DEFAULT 0)";
+}
+
+// Creates the projects table, or rebuilds the pre-Phase-2 shape (title, kind, blurb, image, host, sort) keeping every row.
+function migrate_projects(PDO $db): void {
+  $cols = array_column($db->query('PRAGMA table_info(projects)')->fetchAll(), 'name');
+  if (!$cols) { $db->exec(projects_ddl('projects')); return; }
+  if (in_array('body', $cols, true)) return;
+  $db->exec('BEGIN IMMEDIATE'); // take the write lock, then re-check: a concurrent request may have migrated already
+  try {
+    $cols = array_column($db->query('PRAGMA table_info(projects)')->fetchAll(), 'name');
+    if (in_array('body', $cols, true)) { $db->exec('COMMIT'); return; }
+    $db->exec('DROP TABLE IF EXISTS projects_new');
+    $db->exec(projects_ddl('projects_new'));
+    $db->exec('INSERT INTO projects_new (slug, title, kind, blurb, logo, host, sort, updated_at) SELECT slug, title, kind, blurb, image, host, sort, 0 FROM projects');
+    $db->exec('DROP TABLE projects');
+    $db->exec('ALTER TABLE projects_new RENAME TO projects');
+    $db->exec("UPDATE projects SET trial_eligible = 1 WHERE kind = 'demo'");
+    seed_project_content($db);
+    $db->exec('COMMIT');
+  } catch (Throwable $e) { try { $db->exec('ROLLBACK'); } catch (Throwable $ignored) {} throw $e; }
+}
+
+// Public text for the seed (plain text; pages escape on output). Keys: features/tech/status/case are from the old build.js case files.
+function seed_content(): array {
+  $cs = fn($status, $text, $points) => ['status' => $status, 'text' => $text, 'points' => $points];
+  return [
+    'gst-bill' => [
+      'body' => "GST Bill is a browser-based billing tool for small businesses. Create GST-compliant invoices, keep customers and items in one place and see sales and tax reports without installing anything.\n\nThe demo runs on sample data so you can click through every screen during your free trial.",
+      'features' => ['GST invoices with CGST / SGST / IGST split', 'Customer and item masters', 'Sales and tax reports', 'Print-ready PDF invoices', 'Works from any browser'],
+      'benefits' => ['Faster billing with fewer mistakes', 'GST summaries and reports', 'No software to install or update'],
+      'tech' => ['PHP', 'MySQL', 'JavaScript'],
+      'faq' => [['q' => 'Is the demo free?', 'a' => 'Yes, every new account gets a free trial.'], ['q' => 'Is my data safe?', 'a' => 'The demo uses sample data only.']],
+      'case' => null,
+    ],
+    'tally-web' => [
+      'body' => "Tally Web shows ledgers, outstanding and vouchers from Tally data in any browser, so owners and accountants can check figures without remote desktop.\n\nThe demo reads a sample Tally company.",
+      'features' => ['Ledger and group browsing', 'Outstanding receivables and payables', 'Voucher register with search', 'Browser view of a Tally company'],
+      'benefits' => ['Check books from phone or laptop', 'No remote desktop session needed', 'Figures from Tally in one browser page'],
+      'tech' => ['Node.js', 'Tally XML', 'React'],
+      'faq' => [['q' => 'Whose data does the demo show?', 'a' => 'A sample Tally company, not real business data.']],
+      'case' => null,
+    ],
+    'hrms' => [
+      'body' => "A modern HR and payroll portal covering employees, attendance, leave and payroll with statutory components. The demo uses sample staff.",
+      'features' => ['Employees, attendance & leave', 'Payroll with statutory components', 'Legacy data import & checks', 'Sample staff in the demo'],
+      'benefits' => ['One place for HR records', 'Payroll runs without spreadsheets', 'Years of old data carried over'],
+      'tech' => ['React', 'Express', 'PostgreSQL', 'IIS'],
+      'faq' => [['q' => 'Can old payroll data be imported?', 'a' => 'Yes, the live system imported years of data from a legacy payroll package.']],
+      'case' => $cs('LIVE', 'A modern HR and payroll portal that imported years of data from a legacy payroll package.', ['Employees, attendance & leave', 'Payroll with statutory components', 'Legacy data import & checks', 'Hosted on the company\'s own server']),
+    ],
+    'endosmart-erp' => [
+      'body' => "An ERP covering orders, components, inventory, asset bank and staff, built around the real workflow of a medical-device maker's branches. The demo uses sample data.",
+      'features' => ['Order to delivery tracking', 'Asset & SIM / device register', 'Cloud backups + database mirror', 'Role-based dashboards'],
+      'benefits' => ['Every order visible end to end', 'Assets and devices never lost track of', 'Safe backups without manual work'],
+      'tech' => ['React', 'Firebase', 'Supabase', 'Cloudinary'],
+      'faq' => [['q' => 'Is this a ready-made ERP?', 'a' => 'It was built for one company and is shown here with sample data.']],
+      'case' => $cs('LIVE', 'An ERP covering orders, components, inventory, asset bank and staff — built around the real workflow of branches.', ['Order to delivery tracking', 'Asset & SIM / device register', 'Cloud backups + database mirror', 'Role-based dashboards']),
+    ],
+    'tview' => [
+      'body' => "TVIEW shows receivables, ageing and follow-ups from Tally data across multiple companies. A Windows agent syncs Tally every few minutes so management sees the numbers from anywhere. The demo uses sample companies.",
+      'features' => ['Multi-company & multi-user access', 'Server-driven sync jobs, auto clean-up', 'Android app wrapper for the team', 'Ageing, follow-ups & GST documents'],
+      'benefits' => ['Collections follow-up from any device', 'Management sees live outstanding', 'No manual exports from Tally'],
+      'tech' => ['PHP', 'MySQL', 'Tally XML', 'PowerShell'],
+      'faq' => [['q' => 'How does Tally data reach the site?', 'a' => 'A small Windows agent syncs it every few minutes.']],
+      'case' => $cs('LIVE', 'A web platform where a Windows agent syncs Tally data every few minutes so management sees receivables from anywhere.', ['Multi-company & multi-user access', 'Server-driven sync jobs, auto clean-up', 'Android app wrapper for the team', 'Ageing, follow-ups & GST documents']),
+    ],
+    'mail-migration' => [
+      'body' => '',
+      'features' => ['100+ mailboxes migrated with full history', 'SPF / DKIM / DMARC + cloud relay for delivery', 'Webmail, Outlook & mobile access', 'Added more domains on the same server later'],
+      'benefits' => [], 'tech' => ['Mailcow', 'Oracle Cloud', 'Docker', 'DNS'], 'faq' => [],
+      'case' => $cs('DEPLOYED', 'Moved an organisation\'s complete email from an ageing on-premise server to a self-hosted Mailcow platform on Oracle Cloud.', ['100+ mailboxes migrated with full history', 'SPF / DKIM / DMARC + cloud relay for delivery', 'Webmail, Outlook & mobile access', 'Added more domains on the same server later']),
+    ],
+    'tally-backup' => [
+      'body' => '',
+      'features' => ['VSS snapshot → verified zip', '14-copy rotation, disk-space guard', 'Resume-able off-site copy (Tailscale)', 'Email alert on any failure'],
+      'benefits' => [], 'tech' => ['Windows Server', 'PowerShell', 'Tailscale', 'Robocopy'], 'faq' => [],
+      'case' => $cs('RUNNING', 'Twice-daily snapshot backups of accounting data with verification and an off-site copy over a private VPN.', ['VSS snapshot → verified zip', '14-copy rotation, disk-space guard', 'Resume-able off-site copy (Tailscale)', 'Email alert on any failure']),
+    ],
+    'remote-portal' => [
+      'body' => '',
+      'features' => ['Per-user access & approvals', 'Works from any browser', 'Activity log for admins', 'Runs on the company\'s own server'],
+      'benefits' => [], 'tech' => ['PHP', 'MySQL', 'Windows Server', 'RDP'], 'faq' => [],
+      'case' => $cs('LIVE', 'A secure web portal so branch staff reach office systems from anywhere without exposing the servers.', ['Per-user access & approvals', 'Works from any browser', 'Activity log for admins', 'Runs on the company\'s own server']),
+    ],
+  ];
+}
+
+function seed_project_content(PDO $db): void {
+  $upd = $db->prepare('UPDATE projects SET body = ?, features_json = ?, benefits_json = ?, tech_json = ?, faq_json = ?, case_json = ? WHERE slug = ?');
+  foreach (seed_content() as $slug => $c)
+    $upd->execute([$c['body'], json_encode($c['features']), json_encode($c['benefits']), json_encode($c['tech']), json_encode($c['faq']), $c['case'] ? json_encode($c['case'], JSON_UNESCAPED_UNICODE) : '{}', $slug]);
 }
 
 function seed(PDO $db): void {
@@ -43,7 +184,7 @@ function seed(PDO $db): void {
     $ins->execute(['Yearly', 499900, 365, json_encode($demos), 2]);
   }
   if (!(int)$db->query('SELECT COUNT(*) FROM projects')->fetchColumn()) {
-    $ins = $db->prepare('INSERT INTO projects (slug, title, kind, blurb, image, host, sort) VALUES (?,?,?,?,?,?,?)');
+    $ins = $db->prepare('INSERT INTO projects (slug, title, kind, blurb, logo, host, sort, trial_eligible, updated_at) VALUES (?,?,?,?,?,?,?,?,0)');
     $rows = [
       ['gst-bill', 'GST Bill', 'demo', 'GST invoices, customers, items and reports in the browser.', null, 'bill.thesunny.in', 1],
       ['tally-web', 'Tally Web', 'demo', 'See Tally ledgers, outstanding and vouchers from any browser — demo company data.', null, 'tally.thesunny.in', 2],
@@ -54,9 +195,10 @@ function seed(PDO $db): void {
       ['tally-backup', 'Automated Tally Backup', 'case', 'Snapshot backups with verification and an off-site copy over VPN.', null, null, 11],
       ['mail-migration', 'Company Mail Server → Cloud', 'case', 'Self-hosted Mailcow on Oracle Cloud with full mail history migrated.', null, null, 12],
     ];
-    foreach ($rows as $r) $ins->execute($r);
+    foreach ($rows as $r) $ins->execute([...$r, $r[2] === 'demo' ? 1 : 0]);
+    seed_project_content($db); // once, with the rows; never re-run, so the owner's edits stay
   }
-  $db->exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('trial_days','90'), ('reminders','on')");
+  $db->exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('trial_days','90'), ('reminders','on'), ('trial_mode','account')");
 }
 
 function setting(string $key, ?string $default = null): ?string {

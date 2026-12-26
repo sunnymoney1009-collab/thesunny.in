@@ -28,3 +28,9 @@ function test_plans_public_rupees() {
 function test_route_unknown_404() { assert_eq(404, call('route', 'GET', '/api/nope')['_status']); }
 function test_route_logout_needs_csrf() { login_as(); $GLOBALS['TS_HEADERS_IN'] = ['X-CSRF' => 'bad']; assert_eq(403, call('route', 'POST', '/api/logout')['_status']); }
 function test_route_get_on_post_only_405() { assert_eq(405, call('route', 'GET', '/api/login')['_status']); }
+function test_me_hides_draft_saas_without_host() {
+  login_as(); db()->exec("INSERT INTO projects (slug, title, kind, host, published, sort) VALUES ('draft-x', 'Draft X', 'saas', NULL, 0, 99)");
+  $slugs = array_column(call('me')['projects'], 'slug');
+  assert_true(!in_array('draft-x', $slugs, true), 'draft listed');
+  assert_eq(5, count($slugs));
+}

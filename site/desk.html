@@ -19,59 +19,92 @@
 <meta name="twitter:title" content="My desk — thesunny.in">
 <meta name="twitter:description" content="Your thesunny.in trial, plan and project demos.">
 <meta name="twitter:image" content="https://thesunny.in/img/og-sunny.jpg">
-<meta name="theme-color" content="#3a2211">
+<meta name="theme-color" content="#0B1B3F">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/playfair.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/style.css?v=12">
+<script src="/js/theme.js?v=17"></script>
+<link rel="stylesheet" href="/css/style.css?v=17">
 <meta name="robots" content="noindex">
 </head>
 <body>
 <header class="site-header">
  <div class="wrap">
-  <a class="nameplate brass brushed" href="/" title="Home">
-   <span class="screw l"></span><span class="screw r"></span>
-   <b class="engraved">SUNNY KUMAR</b><small class="engraved">I.T. Professional</small>
+  <a class="brand" href="/" title="Home">
+   <span class="brand-mark" aria-hidden="true">SK</span>
+   <span class="brand-text"><b>Sunny Kumar</b><small>I.T. Professional</small></span>
   </a>
-  <button class="drawer-btn key" aria-expanded="false" aria-controls="nav">Menu</button>
   <nav class="nav" id="nav" aria-label="Main">
-   <a class="key" data-page="index" href="/">Home</a>
-   <a class="key" data-page="about" href="/about.html">About</a>
-   <a class="key" data-page="services" href="/services.html">Services</a>
-   <a class="key" data-page="projects" href="/projects.html">Projects</a>
-   <a class="key" data-page="experience" href="/experience.html">Experience</a>
-   <a class="key" data-page="contact" href="/contact.html">Contact</a>
-   <a class="key" data-page="login" id="acct-key" href="/login.html">Login</a>
-   <button class="switch brass" aria-pressed="true" title="Desk lamp on/off" aria-label="Desk lamp on or off"><span class="screw t"></span><span class="rocker"></span><span class="screw b"></span></button>
+   <a class="key" data-page="index" href="/">HOME</a>
+   <a class="key" data-page="about" href="/about.html">ABOUT ME</a>
+   <a class="key" data-page="services" href="/services.html">SERVICES</a>
+   <a class="key" data-page="projects" href="/projects.html">ALL PROJECTS</a>
+   <a class="key" data-page="desk" href="/desk.html">MY DASHBOARD</a>
+   <a class="key" data-page="experience" href="/experience.html">EXPERIENCE</a>
+   <a class="key" data-page="blog/" href="/blog/">BLOG</a>
+   <a class="key" data-page="contact" href="/contact.html">CONTACT</a>
+   <a class="key" data-page="login" id="acct-key" href="/login.html">LOGIN / SIGN UP</a>
+   <a class="btn btn-cta" href="/projects.html">EXPLORE ALL SOFTWARE – START FREE 90-DAY TRIAL</a>
   </nav>
+  <button type="button" class="theme-toggle" aria-label="Switch dark or light theme" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span></button>
+  <button class="drawer-btn key" aria-expanded="false" aria-controls="nav">Menu</button>
  </div>
 </header>
 <main>
-<section class="page-hero"><div class="wrap"><span class="plaque brass brushed engraved"><span class="screw l"></span><span class="screw r"></span>My Desk</span><h1 class="gold-foil">Hello<span id="desk-name"></span></h1></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap">
+<section class="hero page-hero"><div class="wrap"><span class="eyebrow">My Dashboard</span><h1>Hello<span id="desk-name"></span></h1></div></section>
+<section class="section section-tight"><div class="wrap">
  <p id="acct-status" class="letter-status" role="status" aria-live="polite" hidden></p>
- <div class="desk-grid">
-  <div class="gauge leather"><div class="dial"><span class="needle" id="desk-needle"></span><span class="hub"></span><span class="val" id="desk-days">&hellip;</span></div><h3 class="embossed" id="desk-state">Loading&hellip;</h3><p id="desk-ends"></p></div>
-  <div class="leather"><span class="eyebrow">Your projects</span><div id="desk-projects" class="desk-projects"></div>
-   <p style="margin-top:22px"><a class="btn btn-leather" href="/plans.html" id="desk-plans">Plans</a> <button class="btn btn-leather" type="button" id="desk-logout">Log out</button></p></div>
- </div></div></section></main>
+ <nav class="desk-nav" aria-label="Dashboard sections"><a href="#software">Software</a><a href="#recent">Recent</a><a href="#notifications">Notifications</a><a href="#tickets">Support</a><a href="#profile">Profile</a><a href="#sessions">Sessions</a><a href="#help">Help</a></nav>
+ <section id="welcome" class="desk-sec"><div class="glass panel"><span class="eyebrow">Your access</span>
+  <div class="stat desk-stat"><b id="desk-days">&hellip;</b><h3 id="desk-state">Loading&hellip;</h3></div>
+  <div class="meter" aria-hidden="true"><i id="desk-needle"></i></div>
+  <p id="desk-ends" class="form-note"></p>
+  <div class="btn-row"><a class="btn btn-ghost" href="/plans.html" id="desk-plans">Plans</a><button class="btn btn-ghost" type="button" id="desk-logout">Log out</button></div></div></section>
+ <section id="software" class="desk-sec"><h2 class="desk-h">Your software</h2><div id="desk-projects" class="desk-cards"></div></section>
+ <section id="recent" class="desk-sec"><h2 class="desk-h">Recently opened</h2><div class="glass panel" id="desk-recent"></div></section>
+ <section id="notifications" class="desk-sec"><h2 class="desk-h"><button class="btn btn-ghost desk-bell" type="button" id="desk-bell" aria-label="Notifications">&#128276; <span class="desk-badge" id="desk-badge" hidden>0</span></button> Notifications</h2>
+  <div class="glass panel"><div id="desk-notes"></div><div class="btn-row"><button class="btn btn-ghost" type="button" id="desk-notes-read">Mark all read</button></div></div></section>
+ <section id="tickets" class="desk-sec"><h2 class="desk-h">Support tickets</h2>
+  <div class="glass panel"><div id="desk-ticket-list"></div><div id="desk-thread" hidden></div>
+   <div class="btn-row"><button class="btn btn-ghost" type="button" id="desk-ticket-open">New ticket</button></div>
+   <form class="form" id="ticket-form" novalidate hidden>
+    <label for="t-subject">Subject<input id="t-subject" name="subject" required maxlength="120"></label>
+    <label for="t-project">Project<select id="t-project" name="project"></select></label>
+    <label for="t-body">Message<textarea id="t-body" name="body" rows="4" required maxlength="4000"></textarea></label>
+    <button class="btn btn-primary" type="submit">Send ticket &rarr;</button></form></div></section>
+ <section id="profile" class="desk-sec"><h2 class="desk-h">Profile</h2><div class="split">
+  <form class="glass panel form" id="profile-form" novalidate>
+   <label for="p-name">Name<input id="p-name" name="name" required minlength="2" maxlength="80" autocomplete="name"></label>
+   <label for="p-mobile">Mobile number<input id="p-mobile" name="mobile" type="tel" required maxlength="20" autocomplete="tel"></label>
+   <label for="p-email">Email (cannot be changed)<input id="p-email" name="email" type="email" readonly></label>
+   <button class="btn btn-primary" type="submit">Save profile</button></form>
+  <form class="glass panel form" id="password-form" novalidate>
+   <label for="pw-cur">Current password<input id="pw-cur" name="current" type="password" required autocomplete="current-password"></label>
+   <label for="pw-new">New password (8+ characters)<input id="pw-new" name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"></label>
+   <label for="pw-new2">Confirm new password<input id="pw-new2" name="password2" type="password" required minlength="8" maxlength="200" autocomplete="new-password"></label>
+   <button class="btn btn-primary" type="submit">Change password</button></form></div></section>
+ <section id="sessions" class="desk-sec"><h2 class="desk-h">Devices &amp; sign-ins</h2><div class="glass panel">
+  <div id="desk-sessions"></div><div class="btn-row"><button class="btn btn-ghost" type="button" id="desk-end-others">Log out other devices</button></div>
+  <h3>Last 20 logins</h3><div id="desk-logins"></div></div></section>
+ <section id="help" class="desk-sec"><h2 class="desk-h">Help</h2><div class="glass panel" id="desk-help">
+  <p>Email <a href="mailto:info@thesunny.in">info@thesunny.in</a><span id="desk-wa"></span></p>
+  <p><a href="/projects.html">See all projects &rarr;</a></p></div></section></div></section></main>
 <footer class="site-footer">
  <div class="wrap">
-  <div class="footer-plate brass brushed"><span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
-   <b class="engraved">SUNNY KUMAR</b><p class="engraved">Servers &middot; Cloud &middot; Mail &middot; Web Apps</p></div>
-  <div class="footer-links"><a class="key" href="/">Home</a><a class="key" href="/about.html">About</a><a class="key" href="/services.html">Services</a><a class="key" href="/projects.html">Projects</a><a class="key" href="/experience.html">Experience</a><a class="key" href="/contact.html">Contact</a></div>
+  <div class="footer-brand"><b>Sunny Kumar</b><p>I.T. Professional | Infrastructure &amp; Full-Stack Developer</p></div>
+  <div class="footer-links"><a href="/">HOME</a><a href="/about.html">ABOUT ME</a><a href="/services.html">SERVICES</a><a href="/projects.html">ALL PROJECTS</a><a href="/desk.html">MY DASHBOARD</a><a href="/experience.html">EXPERIENCE</a><a href="/blog/">BLOG</a><a href="/contact.html">CONTACT</a></div>
   <div class="footer-legal"><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Use</a> &middot; <button type="button" data-cookie-settings>Cookie settings</button></div>
   <small>&copy; <span data-year></span> Sunny Kumar &middot; <a href="mailto:info@thesunny.in">info@thesunny.in</a> &middot; thesunny.in</small>
  </div>
 </footer>
 <div class="cookie" id="cookie" role="dialog" aria-label="Cookie choice" hidden>
- <p>&#127850; This site uses one small setting (desk lamp) in your browser. With your OK, it also uses <b>Google Analytics</b> cookies to count visits &mdash; no ads, no selling of data. <a href="/privacy.html">Privacy Policy</a></p>
- <div class="row"><button type="button" class="btn btn-leather" data-consent="denied">Only essential</button><button type="button" class="btn btn-brass brass" data-consent="granted">Accept analytics</button></div>
+ <p>&#127850; This site uses one small setting (your dark or light theme choice) in your browser. With your OK, it also uses <b>Google Analytics</b> cookies to count visits &mdash; no ads, no selling of data. <a href="/privacy.html">Privacy Policy</a></p>
+ <div class="row"><button type="button" class="btn btn-ghost" data-consent="denied">Only essential</button><button type="button" class="btn btn-primary" data-consent="granted">Accept analytics</button></div>
 </div>
-<script src="/js/main.js?v=12" defer></script>
-<script src="/js/account.js?v=12" defer></script>
+<script src="/js/main.js?v=17" defer></script>
+<script src="/js/account.js?v=17" defer></script>
+<script src="/js/desk.js?v=17" defer></script>
 </body>
 </html>

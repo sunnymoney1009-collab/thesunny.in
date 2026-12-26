@@ -10,3 +10,19 @@ function test_mail_fake_capture() {
   assert_true(mail_send('a@b.co', 'Hello subject', "body"));
   assert_eq(1, count($GLOBALS['TS_MAIL_FAKE'])); assert_eq('Hello subject', $GLOBALS['TS_MAIL_FAKE'][0][1]);
 }
+function test_mail_fake_dir_writes_txt_file() {
+  $d = sys_get_temp_dir() . '/ts-mailfake-' . bin2hex(random_bytes(4)); mkdir($d);
+  unset($GLOBALS['TS_MAIL_FAKE']); putenv("TS_MAIL_FAKE_DIR=$d");
+  try {
+    assert_true(mail_send('a@b.co', 'Dir subject', "line one\nCode 123456", 'r@b.co'));
+    $files = glob("$d/*.txt"); assert_eq(1, count($files));
+    $t = file_get_contents($files[0]);
+    assert_true(strpos($t, "To: a@b.co\n") === 0); assert_true(strpos($t, 'Subject: Dir subject') !== false);
+    assert_true(strpos($t, 'Reply-To: r@b.co') !== false); assert_true(strpos($t, 'Code 123456') !== false);
+  } finally { putenv('TS_MAIL_FAKE_DIR'); array_map('unlink', glob("$d/*")); rmdir($d); $GLOBALS['TS_MAIL_FAKE'] = []; }
+}
+function test_mail_fake_dir_missing_dir_is_ignored() {
+  unset($GLOBALS['TS_MAIL_FAKE']); putenv('TS_MAIL_FAKE_DIR=' . sys_get_temp_dir() . '/ts-no-such-dir-xyz');
+  $tried = false; try { mail_send('a@b.co', 'S', 'b'); } catch (Throwable $e) { $tried = true; } finally { putenv('TS_MAIL_FAKE_DIR'); $GLOBALS['TS_MAIL_FAKE'] = []; }
+  assert_true($tried, 'falls through to SMTP when the dir does not exist');
+}
