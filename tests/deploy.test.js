@@ -134,12 +134,327 @@ test('tenant-backup.sh: strict mode, docker exec defaults, backup root', () => {
 
 test('pull-tenant-backups.sh touches only the tenant backup dirs', () => {
   const s = fs.readFileSync(path.join(__dirname, '..', 'tools', 'pull-tenant-backups.sh'), 'utf8');
-  const remote = [...s.matchAll(/\/opt\/[^\s'";]*/g)].map(m => m[0]);
   const local = [...s.matchAll(/\b[A-Z]:\/[^\s'";]*/g)].map(m => m[0]);
-  assert.ok(remote.length && remote.every(p => /^\/opt\/thesunny\/backups\/tenants(\/|$)/.test(p)), remote.join(' '));
   assert.ok(local.length && local.every(p => /^D:\/thesunny-tenant-backups\/?$/.test(p)), local.join(' '));
-  assert.match(s, /cd \/opt\/thesunny\/backups\/tenants\n/);
   assert.match(s, /^DEST=D:\/thesunny-tenant-backups$/m);
-  assert.match(s, /-mtime -7/);
-  assert.match(s, /-mtime -30/);
+  assert.match(s, /^K=~\/\.ssh\/thesunny_backup_pull;/m, 'uses the restricted pull key, not the admin key');
+  assert.doesNotMatch(s, /endolite_oracle_mail/);
+  assert.match(s, /-o IdentitiesOnly=yes/);
+  const x = fs.readFileSync(path.join(__dirname, '..', 'deploy', 'tools', 'tenant-pull-export.sh'), 'utf8');
+  const remote = [...x.matchAll(/\/opt\/[^\s'";]*/g)].map(m => m[0]);
+  assert.ok(remote.length && remote.every(p => /^\/opt\/thesunny\/(backups\/tenants(\/|$)|tools\/tenant-pull-export\.sh$)/.test(p)), remote.join(' '));
+  assert.match(x, /^B=\/opt\/thesunny\/backups\/tenants$/m);
+  assert.match(x, /-mtime -7/);
+  assert.match(x, /-mtime -30/);
+  assert.doesNotMatch(x, /SSH_ORIGINAL_COMMAND\b(?!.*ignored)/);
+});
+
+// ---- Phase 5: HRMS real app (hr.thesunny.in)
+
+test('dev-only HRMS hooks never appear under deploy/', () => {
+  const hooks = ['HR_CENTRAL_URL', 'HR_SECRETS_DIR', 'HR_PROV_HOST', 'HR_PROV_PORT', 'HR_MAIL_FAKE_DIR', 'TS_SSO_HOST_HR', 'HR_ALIVE_TEST_SEC'];
+  const found = [];
+  const walk = d => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (!/\.(tgz|gz|zip|png|jpg|webp)$/.test(e.name)) {
+        const t = fs.readFileSync(p, 'utf8');
+        for (const h of hooks) if (t.includes(h)) found.push(`${path.relative(DIR, p)}: ${h}`);
+      }
+    }
+  };
+  walk(DIR);
+  assert.deepEqual(found, []);
+});
+
+test('compose: hr (real HRMS) and hr-db as specified, thesunny-php gets the hrms SSO key', () => {
+  const hr = service('hr');
+  assert.match(hr, /image: thesunny-hrms:1\n/);
+  assert.doesNotMatch(hr, /build:/, 'reuses the demo image');
+  assert.match(hr, /container_name: thesunny-hr\n/);
+  assert.match(hr, /env_file: \[\.\/secret\/hr\.env\]\n/);
+  for (const e of ['HRMS_MODE=real', 'DEMO_MODE=0', 'NODE_ENV=production', 'DB_HOST=thesunny-hr-db',
+    'CLIENT_URL=https://hr.thesunny.in', 'SMTP_HOST=postfix-mailcow', 'SMTP_PORT=25'])
+    assert.ok(hr.includes(`"${e}"`), `hr env ${e}`);
+  for (const v of ['./hr-uploads:/srv/server/uploads', './secret/hr-prov.pass:/run/secrets/hr-prov.pass:ro',
+    './secret/hr-master.key:/run/secrets/hr-master.key:ro', './secret/hr/sso-hrms.key:/run/secrets/sso-hrms.key:ro'])
+    assert.ok(hr.includes(`"${v}"`), `hr mounts ${v}`);
+  assert.doesNotMatch(hr, /hr-db-root\.pass|hrms\.env|DB_NAME|DB_USER|DB_PASSWORD/, 'no root password, no demo env, no default database');
+  assert.match(hr, /networks: \[mailcow, hr\]\n/);
+  assert.match(hr, /mem_limit: 512m\n/);
+
+  const db = service('hr-db');
+  assert.match(db, /image: postgres:16-alpine\n/);
+  assert.match(db, /container_name: thesunny-hr-db\n/);
+  assert.match(db, /command: \["postgres", "-c", "max_connections=250"\]\n/);
+  assert.match(db, /"POSTGRES_PASSWORD_FILE=\/run\/secrets\/hr-db-root\.pass"/);
+  for (const v of ['./hr-db:/var/lib/postgresql/data', './hr-db-init:/docker-entrypoint-initdb.d:ro',
+    './secret/hr-db-root.pass:/run/secrets/hr-db-root.pass:ro', './secret/hr-prov.pass:/run/secrets/hr-prov.pass:ro'])
+    assert.ok(db.includes(`"${v}"`), `hr-db mounts ${v}`);
+  assert.doesNotMatch(db, /env_file|hrms\.env/);
+  assert.match(db, /mem_limit: 512m\n/);
+  assert.match(db, /networks: \[hr\]\n/);
+  assert.match(read('docker-compose.yml'), /\n  hr:\n    internal: true\n/);
+
+  assert.ok(service('php').includes('"./secret/sso-hrms.key:/run/secrets/sso-hrms.key:ro"'));
+  assert.ok(service('php').includes('"./secret/sso-gst-bill.key:/run/secrets/sso-gst-bill.key:ro"'));
+});
+
+test('compose: the HRMS demo services are byte-identical to master', () => {
+  const demo = [
+    '  hrms:',
+    '    build: ./hrms',
+    '    image: thesunny-hrms:1',
+    '    container_name: thesunny-hrms',
+    '    restart: unless-stopped',
+    '    env_file: [./secret/hrms.env]',
+    '    environment: ["DB_HOST=thesunny-hrms-db", "DB_NAME=hrms_demo", "DB_USER=hrms_demo", "CLIENT_URL=https://hrms.thesunny.in"]',
+    '    volumes: ["./hrms-uploads:/srv/server/uploads"]',
+    '    depends_on: [hrms-db]',
+    '    mem_limit: 512m',
+    '    networks: [mailcow, hrms]',
+    '  hrms-db:',
+    '    image: postgres:16-alpine',
+    '    container_name: thesunny-hrms-db',
+    '    restart: unless-stopped',
+    '    env_file: [./secret/hrms.env]',
+    '    environment: ["POSTGRES_DB=hrms_demo", "POSTGRES_USER=hrms_demo", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8"]',
+    '    volumes: ["./hrms-db:/var/lib/postgresql/data"]',
+    '    mem_limit: 512m',
+    '    networks: [hrms]',
+  ].join('\n') + '\n';
+  assert.ok(read('docker-compose.yml').includes('\n' + demo), 'hrms + hrms-db unchanged');
+  assert.match(read('docker-compose.yml'), /\n  hrms:\n    internal: true\n/);
+});
+
+test('Mailcow: hr.thesunny.in redirects 80 to https and proxies 443 to thesunny-hr:4000 via resolver + variable', () => {
+  const t = read('thesunny-hr.conf');
+  const http = serverBlock(t, 'listen 80;');
+  assert.match(http, /server_name hr\.thesunny\.in;/);
+  assert.match(http, /return 301 https:\/\/\$host\$request_uri;/);
+  const s = serverBlock(t, 'listen 443 ssl;');
+  assert.match(s, /server_name hr\.thesunny\.in;/);
+  assert.match(s, /ssl_certificate \/etc\/ssl\/mail\/cert\.pem;/);
+  assert.match(s, /ssl_certificate_key \/etc\/ssl\/mail\/key\.pem;/);
+  assert.match(s, /resolver 127\.0\.0\.11 /);
+  assert.match(s, /set \$ts_hr thesunny-hr:4000;/);
+  assert.match(s, /proxy_pass http:\/\/\$ts_hr;/);
+  assert.doesNotMatch(s, /auth_request/);
+  assert.equal((t.match(/proxy_pass/g) || []).length, 1);
+});
+
+test('hr-db init creates hr_prov from /run/secrets/hr-prov.pass, no test hook', () => {
+  const s = read('hr-db-init/01-prov.sh');
+  assert.ok(s.includes('"/run/secrets/hr-prov.pass"'), 'production secret path');
+  assert.match(s, /ALTER ROLE hr_prov LOGIN CREATEDB CREATEROLE PASSWORD :'pw';/);
+  assert.doesNotMatch(s, /SUPERUSER/);
+});
+
+test('tenant-backup.sh: hr engine runs in thesunny-hr-db with the root password read inside the container', () => {
+  const s = read('tools/tenant-backup.sh');
+  assert.match(s, /HR_DUMP=\$\{HR_DUMP:-"docker exec thesunny-hr-db /);
+  assert.match(s, /HR_SQL=\$\{HR_SQL:-"docker exec thesunny-hr-db /);
+  assert.ok(s.includes('PGPASSWORD="$(cat /run/secrets/hr-db-root.pass)"'));
+  assert.ok(s.includes("HR_DB_RE='^t[0-9]{1,9}_hr$'"));
+  assert.ok(s.includes('HR_UPLOADS_ROOT=${HR_UPLOADS_ROOT:-/opt/thesunny/hr-uploads}'));
+  assert.match(s, /--no-owner/);
+  assert.match(s, /WITH \(FORCE\)/);
+  assert.ok(s.includes("DB_RE='^t[0-9]{1,9}_gst$'"), 'gst regex unchanged');
+  assert.ok(s.includes("grep -q '^-- Dump completed'"), 'gst trailer check unchanged');
+});
+
+// find -regex matches the whole path; the ERE used there is also a valid JS regex
+function exportMatchers() {
+  const x = fs.readFileSync(path.join(__dirname, '..', 'deploy', 'tools', 'tenant-pull-export.sh'), 'utf8');
+  const res = [...x.matchAll(/-regex "([^"]+)"/g)].map(m => new RegExp('^' + m[1].replace('$B', '/opt/thesunny/backups/tenants') + '$'));
+  assert.ok(res.length >= 2);
+  return p => res.some(r => r.test('/opt/thesunny/backups/tenants/' + p));
+}
+
+test('tenant-pull-export.sh: accepts gst + hr dumps and hr uploads, nothing else', () => {
+  const ok = exportMatchers();
+  for (const p of ['t3_hr/t3_hr-20261226-0230.sql.gz', 't3_hr/t3_hr-uploads-20261226-0230.tar.gz',
+    't3_gst/t3_gst-20261226-0230.sql.gz', 'deleted/t3_hr-20261226-0230.sql.gz',
+    'deleted/t3_hr-uploads-20261226-0230.tar.gz', 'deleted/t3_gst-20261226-0230.sql.gz'])
+    assert.ok(ok(p), `accepts ${p}`);
+  for (const p of ['t3_hrx/t3_hrx-20261226-0230.sql.gz', 't3_hr/t3_hrx-20261226-0230.sql.gz',
+    't3_gst/t3_gst-uploads-20261226-0230.tar.gz', 't3_hr/t3_hr-20261226-0230.sql.gz.part', 't3_hr/t3_hr-20261226-0230.tar.gz',
+    'hrms_demo/hrms_demo-20261226-0230.sql.gz', 't3_hr/.lock', '../t3_hr/t3_hr-20261226-0230.sql.gz',
+    'deleted/t3_hrx-20261226-0230.sql.gz', 't3_hr/t3_hr-uploads-20261226-0230.sql.gz'])
+    assert.ok(!ok(p), `rejects ${p}`);
+});
+
+// ---- Phase 6a: TVIEW real app (receivables.thesunny.in)
+
+test('dev-only TVIEW hooks never appear under deploy/', () => {
+  const hooks = ['TS_SSO_HOST_TV', 'TV_CENTRAL_URL', 'TV_CENTRAL_FAKE', 'TV_DB_HOST', 'TV_DB_PORT', 'TV_SECRETS_DIR', 'TV_MAIL_FAKE_DIR',
+    'TV_TEST', 'TV_TEST_INFLATE_CAP', 'TV_TEST_SCRATCH', 'TV_TEST_SPEC', 'TV_TEST_CALLS', 'TV_AGENT_TEST', 'TV_AGENT_TESTS', 'TV_AGENT_APP',
+    'TV_TRACE', 'TV_PROBE_PASS'];
+  const found = [];
+  const walk = d => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (!/\.(tgz|gz|zip|png|jpg|webp)$/.test(e.name)) {
+        const t = fs.readFileSync(p, 'utf8');
+        for (const h of hooks) if (t.includes(h)) found.push(`${path.relative(DIR, p)}: ${h}`);
+      }
+    }
+  };
+  walk(DIR);
+  assert.deepEqual(found, []);
+});
+
+test('compose: tv-php (TVIEW_MODE=real only here) and tv-db as specified, thesunny-php gets the tview SSO key', () => {
+  const all = read('docker-compose.yml');
+  assert.equal((all.match(/TVIEW_MODE/g) || []).length, 1, 'TVIEW_MODE appears once in the whole file');
+  const php = service('tv-php');
+  assert.ok(php.includes('"TVIEW_MODE=real"'));
+  assert.match(php, /image: thesunny-bill-php:1\n/);
+  assert.doesNotMatch(php, /build:/);
+  assert.match(php, /container_name: thesunny-tv-php\n/);
+  for (const v of ['./tview:/var/www/tview-root:ro', './tv-storage:/var/www/tview-root/app/storage',
+    './secret/tv-master.key:/run/secrets/tv-master.key:ro', './secret/tv-prov.pass:/run/secrets/tv-prov.pass:ro',
+    './secret/sso-tview.key:/run/secrets/sso.key:ro'])
+    assert.ok(php.includes(`"${v}"`), `tv-php mounts ${v}`);
+  assert.doesNotMatch(php, /tv-db-root\.pass/, 'the app never sees the DB root password');
+  // the 64 MB Tally uploads: post_max_size raised on tv-php only (zz-tv.ini sorts after the image's zz-bill.ini)
+  assert.ok(php.includes('"./tv-php.ini:/usr/local/etc/php/conf.d/zz-tv.ini:ro"'), 'tv-php mounts tv-php.ini');
+  for (const n of ['tview-php', 'gst-php', 'bill-php', 'php', 'web'])
+    assert.doesNotMatch(service(n), /tv-php\.ini/, `${n} does not mount tv-php.ini`);
+  assert.match(php, /networks: \[mailcow, tv\]\n/);
+  assert.match(php, /#.*no cron/i, 'comment: no cron in real mode (run_auto_reminders)');
+  assert.match(php, /run_auto_reminders/);
+  for (const n of ['tview-php', 'tview-db', 'gst-php', 'bill-php', 'php', 'web'])
+    assert.doesNotMatch(service(n), /TVIEW_MODE/, `${n} has no TVIEW_MODE`);
+
+  const db = service('tv-db');
+  assert.match(db, /image: mariadb:11\.4\n/);
+  assert.match(db, /container_name: thesunny-tv-db\n/);
+  assert.match(db, /"MARIADB_ROOT_PASSWORD_FILE=\/run\/secrets\/tv-db-root\.pass"/);
+  for (const v of ['./tv-db:/var/lib/mysql', './tv-db-init:/docker-entrypoint-initdb.d:ro',
+    './secret/tv-db-root.pass:/run/secrets/tv-db-root.pass:ro', './secret/tv-prov.pass:/run/secrets/tv-prov.pass:ro'])
+    assert.ok(db.includes(`"${v}"`), `tv-db mounts ${v}`);
+  assert.match(db, /networks: \[tv\]\n/);
+  assert.match(all, /\n  tv:\n    internal: true\n/);
+  // no other service joins the tv network
+  for (const m of all.matchAll(/\n  ([a-z0-9-]+):\n((?:    .*\n|\s*#.*\n)*)/g))
+    if (m[1] !== 'tv-php' && m[1] !== 'tv-db' && m[1] !== 'networks') assert.doesNotMatch(m[2], /networks:.*\btv\b/, `${m[1]} not on tv`);
+
+  assert.ok(service('php').includes('"./secret/sso-tview.key:/run/secrets/sso-tview.key:ro"'));
+});
+
+test('compose: the TVIEW demo services are unchanged', () => {
+  const demo = [
+    '  tview-php:',
+    '    image: thesunny-bill-php:1',
+    '    container_name: thesunny-tview-php',
+    '    restart: unless-stopped',
+    '    volumes: ["./tview:/var/www/tview-root:ro", "./tview-storage:/var/www/tview-root/app/storage", "./secret/tview-db.pass:/run/secrets/tview-db.pass:ro"]',
+    '    depends_on: [tview-db]',
+    '    networks: [mailcow, tview]',
+    '  tview-db:',
+    '    image: mariadb:11.4',
+    '    container_name: thesunny-tview-db',
+    '    restart: unless-stopped',
+    '    command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF", "--skip-name-resolve"]',
+    '    environment: ["MARIADB_DATABASE=tview_demo", "MARIADB_USER=tview_demo", "MARIADB_PASSWORD_FILE=/run/secrets/tview-db.pass", "MARIADB_RANDOM_ROOT_PASSWORD=1"]',
+    '    volumes: ["./tview-db:/var/lib/mysql", "./secret/tview-db.pass:/run/secrets/tview-db.pass:ro"]',
+    '    networks: [tview]',
+  ].join('\n') + '\n';
+  assert.ok(read('docker-compose.yml').includes('\n' + demo));
+});
+
+test('nginx.conf: receivables server on 8092, deny rules, only api/tally.php reachable under api/', () => {
+  const s = serverBlock(read('nginx.conf'), 'listen 8092;');
+  assert.match(s, /root \/var\/www\/tview-root\/app;/);
+  assert.match(s, /location ~ \/\\\. \{ return 404; \}/);   // regex: "/" "\" "." -> dotfile rule
+  assert.match(s, /location ~ \^\/\(includes\|config\|storage\|cron\|agent\)\/ \{ return 404; \}/);
+  assert.match(s, /location \^~ \/api\/ \{[^}]*\}|location ~ \^\/api\//, 'api/ is handled explicitly');
+  assert.match(s, /location = \/api\/tally\.php \{/);
+  const loc = s.slice(s.indexOf('location = /api/tally.php'));
+  const body = loc.slice(0, loc.indexOf('}') + 1);
+  assert.match(body, /client_max_body_size 64m;/);
+  assert.match(body, /fastcgi_read_timeout 900s;/);
+  assert.match(body, /fastcgi_pass \$tv_php;/);
+  assert.match(body, /SCRIPT_FILENAME \/var\/www\/tview-root\/app\/api\/tally\.php/);
+  assert.match(s, /resolver 127\.0\.0\.11 /);
+  assert.match(s, /set \$tv_php thesunny-tv-php:9000;/);
+  assert.doesNotMatch(s, /auth_request/);
+  assert.doesNotMatch(read('nginx.conf'), /^\s*merge_slashes\s+off/m);
+  assert.doesNotMatch(s, /fastcgi_param\s+HTTP_X_REAL_IP/, 'X-Real-IP reaches PHP via the standard fastcgi_params HTTP_ mapping');
+  assert.match(s, /include fastcgi_params;/);
+  // the demo block keeps its own rules
+  const d = serverBlock(read('nginx.conf'), 'listen 8083;');
+  assert.match(d, /thesunny-tview-php:9000/);
+});
+
+test('tv-php.ini: post_max_size 64M for the Tally uploads, upload_max_filesize left alone', () => {
+  const ini = read('tv-php.ini');
+  assert.match(ini, /^post_max_size = 64M$/m);
+  assert.doesNotMatch(ini, /upload_max_filesize/);
+  // the only setting: nothing else of the image's zz-bill.ini is overridden
+  assert.deepEqual(ini.split('\n').filter((l) => l.trim() && !l.trim().startsWith(';')), ['post_max_size = 64M']);
+});
+
+test('the Tally sync timeouts are all 900 s: nginx, Mailcow, PHP, agent', () => {
+  const s = serverBlock(read('nginx.conf'), 'listen 8092;');
+  const loc = s.slice(s.indexOf('location = /api/tally.php'));
+  assert.match(loc.slice(0, loc.indexOf('}') + 1), /fastcgi_read_timeout 900s;/);
+  assert.match(serverBlock(read('thesunny-tv.conf'), 'listen 443 ssl;'), /proxy_read_timeout 900s;/);
+  const app = path.join(DIR, '..', 'demos', 'tview', 'app');
+  assert.match(fs.readFileSync(path.join(app, 'api', 'tally.php'), 'utf8'), /set_time_limit\(900\);/);
+  assert.match(fs.readFileSync(path.join(app, 'agent', 'tally-sync.ps1'), 'utf8'), /\$script:ServerTimeoutMs = 900000\b/);
+});
+
+test('Mailcow: receivables.thesunny.in proxies to thesunny-web:8092 with real client IP, 64m bodies', () => {
+  const t = read('thesunny-tv.conf');
+  const http = serverBlock(t, 'listen 80;');
+  assert.match(http, /server_name receivables\.thesunny\.in;/);
+  assert.match(http, /return 301 https:\/\/\$host\$request_uri;/);
+  const s = serverBlock(t, 'listen 443 ssl;');
+  assert.match(s, /server_name receivables\.thesunny\.in;/);
+  assert.match(s, /ssl_certificate \/etc\/ssl\/mail\/cert\.pem;/);
+  assert.match(s, /ssl_certificate_key \/etc\/ssl\/mail\/key\.pem;/);
+  assert.match(s, /resolver 127\.0\.0\.11 /);
+  assert.match(s, /set \$ts_tv thesunny-web:8092;/);
+  assert.match(s, /proxy_pass http:\/\/\$ts_tv;/);
+  assert.match(s, /client_max_body_size 64m;/);
+  assert.match(s, /proxy_read_timeout 900s;/);
+  assert.match(s, /proxy_set_header Host \$host;/);
+  assert.match(s, /proxy_set_header X-Real-IP \$remote_addr;/);
+  assert.match(s, /proxy_set_header X-Forwarded-Proto https;/);
+  assert.doesNotMatch(s, /auth_request/);
+  assert.equal((t.match(/proxy_pass/g) || []).length, 1);
+});
+
+test('tv-db init creates tv_prov with the provisioning grants only', () => {
+  const s = read('tv-db-init/01-prov.sh');
+  assert.match(s, /\/run\/secrets\/tv-prov\.pass/);
+  assert.match(s, /CREATE USER IF NOT EXISTS 'tv_prov'@'%'/);
+  assert.ok(s.includes("GRANT ALL ON \\`t%\\`.* TO 'tv_prov'@'%' WITH GRANT OPTION;"));
+  assert.match(s, /GRANT CREATE USER ON \*\.\* TO 'tv_prov'@'%';/);
+  assert.equal((s.match(/^GRANT /gm) || []).length, 2);
+  assert.match(s, /\/run\/secrets\/tv-db-root\.pass/);
+});
+
+test('tenant-backup.sh: tv engine in thesunny-tv-db, default ENGINES gst hr tv', () => {
+  const s = read('tools/tenant-backup.sh');
+  assert.ok(s.includes('ENGINES=${ENGINES:-"gst hr tv"}'));
+  assert.ok(s.includes("TV_DB_RE='^t[0-9]{1,9}_tv$'"));
+  assert.match(s, /TV_DUMP=\$\{TV_DUMP:-"docker exec thesunny-tv-db /);
+  assert.match(s, /TV_SQL=\$\{TV_SQL:-"docker exec thesunny-tv-db /);
+  assert.ok(s.includes('/run/secrets/tv-db-root.pass'));
+  assert.ok(s.includes("DB_RE='^t[0-9]{1,9}_gst$'"), 'gst regex unchanged');
+});
+
+test('tenant-pull-export.sh and pull-tenant-backups.sh accept tv dumps too', () => {
+  const ok = exportMatchers();
+  assert.ok(ok('t3_tv/t3_tv-20261226-0230.sql.gz'));
+  assert.ok(ok('deleted/t3_tv-20261226-0230.sql.gz'));
+  for (const p of ['t3_tv/t3_tv-uploads-20261226-0230.tar.gz', 't3_tvx/t3_tvx-20261226-0230.sql.gz', 't3_tv/t3_tv-20261226-0230.sql.gz.part'])
+    assert.ok(!ok(p), `rejects ${p}`);
+  const s = fs.readFileSync(path.join(__dirname, '..', 'tools', 'pull-tenant-backups.sh'), 'utf8');
+  assert.match(s, /t\*_tv-\*\.sql\.gz/);
 });

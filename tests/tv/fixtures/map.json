@@ -1,0 +1,14 @@
+[
+  {"file": "companies.xml",          "all": ["<ID>TVCompanyList</ID>"]},
+  {"file": "company_info_gst.xml",   "all": ["<ID>TVCompanyInfo</ID>", "GSTREGISTRATIONNUMBER"]},
+  {"file": "company_info_name.xml",  "all": ["<ID>TVCompanyInfo</ID>", "TVFORMALNAME"]},
+  {"file": "company_info_basic.xml", "all": ["<ID>TVCompanyInfo</ID>"]},
+  {"file": "groups.xml",             "all": ["<REPORTNAME>List of Accounts</REPORTNAME>", "<ACCOUNTTYPE>Groups</ACCOUNTTYPE>"]},
+  {"file": "vouchertypes.xml",       "all": ["<REPORTNAME>List of Accounts</REPORTNAME>", "<ACCOUNTTYPE>Voucher Types</ACCOUNTTYPE>"]},
+  {"file": "ledgers.xml",            "all": ["<REPORTNAME>List of Accounts</REPORTNAME>", "<ACCOUNTTYPE>Ledgers</ACCOUNTTYPE>"]},
+  {"file": "stock_items.xml",        "all": ["<REPORTNAME>List of Accounts</REPORTNAME>", "<ACCOUNTTYPE>Stock Items</ACCOUNTTYPE>"]},
+  {"file": "seller_gstin.xml",       "all": ["<ID>TVSellerGstin</ID>"]},
+  {"file": "stock_closing.xml",      "all": ["<ID>TVStockClosing</ID>"]},
+  {"file": "daybook.xml",            "all": ["<ID>TVVouchers</ID>"]},
+  {"file": "daybook.xml",            "all": ["<REPORTNAME>Day Book</REPORTNAME>"]}
+]

@@ -49,7 +49,7 @@ function test_project_activate_creates_tenant() {
   setting_set('trial_mode', 'project'); $u = mkuser();
   assert_eq(0, (int)db()->query('SELECT COUNT(*) FROM tenants')->fetchColumn());
   project_activate($u, 'gst-bill'); assert_eq(1, (int)db()->query("SELECT COUNT(*) FROM tenants WHERE project_slug = 'gst-bill'")->fetchColumn());
-  project_activate($u, 'hrms'); assert_eq(1, (int)db()->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 'no tenant for non-SSO app');
+  project_activate($u, 'tally-web'); assert_eq(1, (int)db()->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 'no tenant for non-SSO app');
 }
 function test_open_writes_audit() {
   [$u] = sso_login(); sso_open($u, 'gst-bill', '');
@@ -66,6 +66,32 @@ function test_open_route_needs_csrf_and_login() {
   assert_eq(401, call('route', 'POST', '/api/open')['_status']);
   [$u, $csrf] = sso_login(); assert_eq(403, call('route', 'POST', '/api/open')['_status'], 'no csrf');
   $GLOBALS['TS_HEADERS_IN'] = ['X-CSRF' => $csrf]; $r = call('route', 'POST', '/api/open'); assert_eq(true, $r['ok']);
+}
+
+function test_hrms_tenant_db_name() {
+  $u = mkuser(); $h = tenant_ensure((int)$u['id'], 'hrms'); $g = tenant_ensure((int)$u['id'], 'gst-bill');
+  assert_eq('t' . $h['id'] . '_hr', $h['db_name']); assert_true($h['id'] !== $g['id'], 'separate rows'); assert_eq('t' . $g['id'] . '_gst', $g['db_name']);
+}
+function test_open_hrms_url() {
+  [$u] = sso_login(); $r = sso_open($u, 'hrms', '');
+  assert_eq(true, $r['ok']); assert_true(str_starts_with($r['url'], 'https://hr.thesunny.in/sso?t='), $r['url']);
+  assert_eq('hrms', sso_grant()['project_slug']);
+  putenv('TS_SSO_HOST_HR=http://127.0.0.1:8096/');
+  try { $r = sso_open($u, 'hrms', ''); } finally { putenv('TS_SSO_HOST_HR'); }
+  assert_true(str_starts_with($r['url'], 'http://127.0.0.1:8096/sso?t='), $r['url']);
+}
+function test_redeem_hrms_key_isolated() {
+  $G = 'k-gst-bill-0123456789abcdef0123456789abcdef'; $H = 'k-hrms-0123456789abcdef0123456789abcdefab';
+  $d = sso_keys(['gst-bill' => $G, 'hrms' => $H]);
+  try {
+    [$u] = sso_login(); $r = sso_open($u, 'hrms', ''); $t = substr($r['url'], strpos($r['url'], '?t=') + 3);
+    assert_eq(401, sso_post('/api/sso/redeem', ['slug' => 'hrms', 't' => $t, 'n' => sso_n()], $G)['_status'], 'gst key on hrms');
+    assert_eq(400, sso_post('/api/sso/redeem', ['slug' => 'gst-bill', 't' => $t, 'n' => sso_n()], $G)['_status'], 'hrms token on gst-bill');
+    $ok = sso_post('/api/sso/redeem', ['slug' => 'hrms', 't' => $t, 'n' => sso_n()], $H); assert_eq(true, $ok['ok']);
+    assert_true((bool)preg_match('/^t\d+_hr$/', $ok['tenant']['db']), 'hr db');
+    $r2 = sso_open($u, 'gst-bill', ''); $t2 = substr($r2['url'], strpos($r2['url'], '?t=') + 3);
+    assert_eq(401, sso_post('/api/sso/redeem', ['slug' => 'gst-bill', 't' => $t2, 'n' => sso_n()], $H)['_status'], 'hrms key on gst-bill');
+  } finally { sso_keys_clean($d); }
 }
 
 // ---- Task 2: redeem / alive / provisioned (server-to-server, per-app key) ----
@@ -216,7 +242,7 @@ function test_redeem_with_correct_nonce_succeeds() { with_keys(function () {
 function test_redeem_wrong_or_missing_nonce_fails_and_token_stays_unused() { with_keys(function () {
   [$u] = sso_login(); $t = sso_token($u); $n = sso_n();
   sso_open($u, 'gst-bill', ''); $other = sso_n();   // the nonce of another Open (e.g. the attacker's own browser)
-  foreach (['missing' => null, 'empty' => '', 'wrong' => 'x' . substr($n, 1), 'other grant' => $other, 'not a string' => ['a']] as $what => $v) {
+  foreach (['missing' => null, 'empty' => '', 'wrong' => ($n[0] === 'x' ? 'y' : 'x') . substr($n, 1), 'other grant' => $other, 'not a string' => ['a']] as $what => $v) {
     $b = ['slug' => 'gst-bill', 't' => $t]; if ($v !== null) $b['n'] = $v;
     $r = sso_post('/api/sso/redeem', $b);
     assert_eq(400, $r['_status'], $what); assert_eq(false, $r['ok'], $what);
@@ -243,3 +269,46 @@ function test_alive_false_when_tenant_delete_requested_or_deleted() { with_keys(
   db()->prepare("UPDATE tenants SET status = 'ready' WHERE id = ?")->execute([$g['tenant_id']]);
   assert_eq(true, sso_post('/api/sso/alive', $b)['alive'], 'ready again');
 }); }
+
+// ---- Phase 6a: TVIEW tenants + tenant-state for the Tally connector ----
+const TV_KEY = 'k-tview-0123456789abcdef0123456789abcdefab';
+function tv_tenant(array $uf = []): array { [$u] = sso_login($uf); $t = tenant_ensure((int)$u['id'], 'tview'); return [$u, $t]; }
+function tv_state(array $t, ?string $key = TV_KEY): array { return sso_post('/api/sso/tenant-state', ['slug' => 'tview', 'tenant_id' => (int)$t['id']], $key); }
+function with_tv_keys(callable $fn) { $d = sso_keys(['gst-bill' => 'k-gst-bill-0123456789abcdef0123456789abcdef', 'tview' => TV_KEY]); try { $fn(); } finally { sso_keys_clean($d); } }
+
+function test_sso_apps_has_tview_tv_suffix() {
+  $a = sso_apps()['tview'] ?? null; assert_true($a !== null, 'tview app');
+  assert_eq('tv', $a['suffix']); assert_eq('receivables.thesunny.in', $a['host']); assert_eq('/sso.php', $a['path']); assert_eq('https://receivables.thesunny.in', $a['base']);
+  [$u, $t] = tv_tenant(); assert_eq('t' . $t['id'] . '_tv', $t['db_name']);
+}
+function test_tenant_state_active_trial_alive_rw() { with_tv_keys(function () {
+  [$u, $t] = tv_tenant(); $r = tv_state($t);
+  assert_eq(true, $r['ok']); assert_eq(true, $r['alive']); assert_eq(false, $r['read_only']);
+}); }
+function test_tenant_state_expired_read_only() { with_tv_keys(function () {
+  [$u, $t] = tv_tenant(['trial_ends' => now() - 5]); $r = tv_state($t);
+  assert_eq(true, $r['ok']); assert_eq(true, $r['alive']); assert_eq(true, $r['read_only']);
+}); }
+function test_tenant_state_revoked_not_alive() { with_tv_keys(function () {
+  [$u, $t] = tv_tenant(); sub_revoke((int)$u['id'], 'tview'); assert_eq(false, tv_state($t)['alive'], 'revoked');
+  db()->exec("DELETE FROM subscriptions WHERE user_id = {$u['id']}");
+  db()->exec("UPDATE users SET blocked = 1 WHERE id = {$u['id']}"); assert_eq(false, tv_state($t)['alive'], 'blocked');
+  assert_eq(['ok' => true, 'alive' => false, 'read_only' => false], tv_state(['id' => 99999]), 'unknown tenant');
+  db()->exec("UPDATE users SET blocked = 0 WHERE id = {$u['id']}"); assert_eq(true, tv_state($t)['alive']);
+  db()->exec("UPDATE tenants SET project_slug = 'gst-bill' WHERE id = {$t['id']}"); assert_eq(false, tv_state($t)['alive'], 'tenant of another app');
+}); }
+function test_tenant_state_delete_requested_not_alive() { with_tv_keys(function () {
+  [$u, $t] = tv_tenant(); db()->exec("UPDATE tenants SET status = 'delete_requested' WHERE id = {$t['id']}"); assert_eq(false, tv_state($t)['alive']);
+  db()->exec("UPDATE tenants SET status = 'deleted' WHERE id = {$t['id']}"); assert_eq(false, tv_state($t)['alive']);
+}); }
+function test_tenant_state_wrong_app_key_403() { with_tv_keys(function () {
+  [$u, $t] = tv_tenant();
+  assert_eq(401, tv_state($t, 'k-gst-bill-0123456789abcdef0123456789abcdef')['_status'], 'gst key on tview');
+  assert_eq(401, tv_state($t, null)['_status'], 'no key');
+}); }
+function test_tenant_report_accepts_tv_db() {
+  $u = mkuser(); $t = tenant_ensure((int)$u['id'], 'tview'); $n = $t['db_name'];
+  assert_true((bool)preg_match('/^t\d+_tv$/', $n), $n);
+  assert_eq(true, tenant_report_line(['db' => $n, 'size_mb' => 3, 'backup_at' => 1798200000]));
+  assert_eq(false, tenant_report_line(['db' => $n . 'x', 'size_mb' => 9]));
+}

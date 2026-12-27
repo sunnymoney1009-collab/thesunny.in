@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<title>poster</title>
+<style>
+{{FONT_FACE}}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: {{W}}px; height: {{H}}px; overflow: hidden; }
+body {
+  --navy: #0B1B3F; --blue: #1E6BFF; --purple: #7C5CFF; --pad: 72px; --h1: 92px; --h2: 40px; --cta: 36px; --foot: 28px; --logo: 96px;
+  position: relative; color: #fff; font-family: "Inter", "Noto Sans Devanagari", "Noto Sans", sans-serif;
+  background: radial-gradient(circle at 85% 12%, rgba(124, 92, 255, .55), transparent 45%), radial-gradient(circle at 8% 92%, rgba(30, 107, 255, .55), transparent 50%), #0B1B3F;
+  -webkit-font-smoothing: antialiased;
+}
+body.lang-hi { font-family: "Noto Sans Devanagari", "Inter", "Noto Sans", sans-serif; }
+body.size-slide { --h1: 96px; --h2: 42px; }
+body.size-story { --pad: 90px; --h1: 112px; --h2: 48px; --cta: 42px; --foot: 32px; --logo: 112px; }
+body.size-wide { --pad: 96px; --h1: 104px; --h2: 44px; --cta: 40px; --foot: 30px; --logo: 104px; }
+body.size-thumb { --pad: 56px; --h1: 88px; --h2: 34px; --cta: 30px; --foot: 24px; --logo: 80px; }
+body.long { --h1: calc(var(--h1) * .72); }
+
+.bg { position: absolute; inset: 0; overflow: hidden; }
+.bg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bg-ai .bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11, 27, 63, .25) 0%, rgba(11, 27, 63, .55) 45%, rgba(11, 27, 63, .92) 100%); }
+.size-wide.bg-ai .bg::after, .size-thumb.bg-ai .bg::after { background: linear-gradient(90deg, rgba(11, 27, 63, .94) 0%, rgba(11, 27, 63, .7) 50%, rgba(11, 27, 63, .2) 100%); }
+.bg-shot .bg { inset: auto 7% 17% 7%; height: 38%; border-radius: 28px; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); border: 3px solid rgba(255, 255, 255, .18); background: #fff; }
+.bg-shot .bg img { object-fit: cover; object-position: top center; }
+.size-story.bg-shot .bg { bottom: 15%; height: 34%; }
+.size-wide.bg-shot .bg, .size-thumb.bg-shot .bg { inset: 14% 5% 14% auto; width: 42%; height: auto; }
+
+.frame { position: absolute; inset: 0; padding: var(--pad); display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; gap: 22px; }
+.logo { width: var(--logo); height: var(--logo); border-radius: 22%; display: block; object-fit: contain; }
+.word { font-weight: 800; font-size: calc(var(--logo) * .4); letter-spacing: -.01em; }
+.main { margin-top: auto; margin-bottom: auto; max-width: 100%; }
+.bg-shot .main { margin-top: 7%; margin-bottom: auto; }
+.size-wide .main, .size-thumb .main { max-width: 58%; }
+h1 { font-size: var(--h1); line-height: 1.08; font-weight: 800; letter-spacing: -.02em; text-shadow: 0 4px 24px rgba(0, 0, 0, .35); }
+.lang-hi h1 { line-height: 1.32; letter-spacing: 0; }
+.sub { margin-top: .6em; font-size: var(--h2); line-height: 1.3; font-weight: 500; color: rgba(255, 255, 255, .88); }
+.lang-hi .sub { line-height: 1.5; }
+.cta { display: inline-block; margin-top: 1.1em; padding: .55em 1.1em; border-radius: 999px; font-size: var(--cta); font-weight: 700;
+  background: linear-gradient(90deg, var(--blue), var(--purple)); box-shadow: 0 12px 34px rgba(30, 107, 255, .45); }
+.cta:empty, .sub:empty { display: none; }
+.foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; font-size: var(--foot); font-weight: 600; color: rgba(255, 255, 255, .9); }
+.site { font-weight: 800; background: linear-gradient(90deg, #6FA0FF, #B4A2FF); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.bg-shot .foot { margin-top: auto; }
+
+/* scene overlay for videos: transparent page, text card above the subtitles */
+html.mode-overlay, body.mode-overlay { background: transparent; }
+.mode-overlay .bg, .mode-overlay .foot, .mode-overlay .word, .mode-overlay .sub, .mode-overlay .cta { display: none; }
+.mode-overlay .logo { width: calc(var(--logo) * .8); height: calc(var(--logo) * .8); }
+.mode-overlay .main { position: absolute; left: 6%; top: 50%; width: fit-content; max-width: 88%; margin: 0; padding: .45em .8em; border-radius: 28px; background: rgba(11, 27, 63, .78);
+  border-left: 10px solid var(--blue); }
+.mode-overlay h1 { font-size: calc(var(--h1) * .8); }
+.mode-overlay .main:has(h1:empty) { display: none; }
+.size-wide.mode-overlay .main { top: 34%; max-width: 60%; }
+
+/* end card */
+.mode-endcard .bg { display: none; }
+.mode-endcard .frame { align-items: center; justify-content: center; text-align: center; gap: 1.2em; }
+.mode-endcard .top { flex-direction: column; }
+.mode-endcard .logo { width: calc(var(--logo) * 2.2); height: calc(var(--logo) * 2.2); }
+.mode-endcard .word { display: none; }
+.mode-endcard .main { margin: 0; }
+.mode-endcard .foot { flex-direction: column; align-items: center; font-size: calc(var(--foot) * 1.3); }
+.mode-endcard .site { font-size: calc(var(--h1) * .9); }
+</style>
+</head>
+<body class="{{CLASSES}}">
+<div class="bg">{{BG}}</div>
+<div class="frame">
+  <div class="top">{{LOGO}}<div class="word">thesunny.in</div></div>
+  <div class="main">
+    <h1>{{HEADLINE}}</h1>
+    <p class="sub">{{SUBLINE}}</p>
+    <div class="cta">{{CTA}}</div>
+  </div>
+  <div class="foot"><span class="site">thesunny.in</span><span class="contact">{{CONTACT}}</span></div>
+</div>
+</body>
+</html>

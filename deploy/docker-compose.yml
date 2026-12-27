@@ -3,16 +3,28 @@ services:
     image: nginx:1.27-alpine
     container_name: thesunny-web
     restart: unless-stopped
-    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro", "./tview:/var/www/tview-root:ro", "./erp-dist:/var/www/erp-dist:ro", "./uploads:/usr/share/nginx/uploads:ro"]
+    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro", "./tview:/var/www/tview-root:ro", "./erp-dist:/var/www/erp-dist:ro", "./uploads:/usr/share/nginx/uploads:ro", "./mkt-media:/usr/share/nginx/mkt-media:ro"]
     depends_on: [php]
     networks: [mailcow]
   php:
     build: ./php
-    image: thesunny-php:2
+    image: thesunny-php:3
     container_name: thesunny-php
     restart: unless-stopped
-    volumes: ["./api:/var/www/api:ro", "./php.ini:/usr/local/etc/php/conf.d/zz-thesunny.ini:ro", "./secret/captcha.key:/run/secrets/captcha.key:ro", "./secret/sso-gst-bill.key:/run/secrets/sso-gst-bill.key:ro", "./data:/var/www/data", "./uploads:/var/www/uploads"]
+    volumes: ["./api:/var/www/api:ro", "./php.ini:/usr/local/etc/php/conf.d/zz-thesunny.ini:ro", "./secret/captcha.key:/run/secrets/captcha.key:ro", "./secret/sso-gst-bill.key:/run/secrets/sso-gst-bill.key:ro", "./secret/sso-hrms.key:/run/secrets/sso-hrms.key:ro", "./secret/sso-tview.key:/run/secrets/sso-tview.key:ro", "./data:/var/www/data", "./uploads:/var/www/uploads", "./secret/mkt.key:/var/www/secret/mkt.key:ro", "./mkt-media:/var/www/mkt-media"]
     environment: ["TS_DB=/var/www/data/app.sqlite", "TS_UPLOADS=/var/www/uploads"]
+    networks: [mailcow]
+  # AI Marketing Agent worker (thesunny.in/marketing-agent): polls marketing-agent@thesunny.in, plans content with AI,
+  # renders posters/videos, mails approval links. It never publishes anything. Built from ./mkt-src (repo copy).
+  mkt:
+    build: { context: ./mkt-src, dockerfile: worker/Dockerfile }
+    image: thesunny-mkt:1
+    container_name: thesunny-mkt
+    restart: unless-stopped
+    stop_grace_period: 330s
+    mem_limit: 1536m
+    env_file: [./secret/mkt-imap.env]
+    volumes: ["./api/lib:/app/api/lib:ro", "./data:/var/www/data", "./mkt-media:/var/www/mkt-media", "./uploads:/var/www/uploads:ro", "./secret/mkt.key:/var/www/secret/mkt.key:ro"]
     networks: [mailcow]
   # GST Bill demo (bill.thesunny.in): own PHP + own MariaDB on a private network, fake data rebuilt nightly
   bill-php:
@@ -88,6 +100,30 @@ services:
     volumes: ["./hrms-db:/var/lib/postgresql/data"]
     mem_limit: 512m
     networks: [hrms]
+  # HRMS real app (hr.thesunny.in): same image as the HRMS demo in real mode (SSO logins only, one Postgres database
+  # + one role per customer, provisioned on the first Open; DEMO_MODE=0 overrides the image default). Secrets are
+  # files under ./secret, read-only; ./secret/hr/sso-hrms.key is a copy of sso-hrms.key readable by node (uid 1000).
+  hr:
+    image: thesunny-hrms:1
+    container_name: thesunny-hr
+    restart: unless-stopped
+    env_file: [./secret/hr.env]
+    environment: ["HRMS_MODE=real", "DEMO_MODE=0", "NODE_ENV=production", "DB_HOST=thesunny-hr-db", "CLIENT_URL=https://hr.thesunny.in", "SMTP_HOST=postfix-mailcow", "SMTP_PORT=25"]
+    volumes: ["./hr-uploads:/srv/server/uploads", "./secret/hr-prov.pass:/run/secrets/hr-prov.pass:ro", "./secret/hr-master.key:/run/secrets/hr-master.key:ro", "./secret/hr/sso-hrms.key:/run/secrets/sso-hrms.key:ro"]
+    depends_on: [hr-db]
+    mem_limit: 512m
+    networks: [mailcow, hr]
+  # customer databases t<id>_hr (roles u<id>_hr); the postgres superuser only inside this container (backups:
+  # tools/tenant-backup.sh); hr-db-init creates hr_prov on the first start
+  hr-db:
+    image: postgres:16-alpine
+    container_name: thesunny-hr-db
+    restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=250"]
+    environment: ["POSTGRES_PASSWORD_FILE=/run/secrets/hr-db-root.pass", "POSTGRES_INITDB_ARGS=--locale=C --encoding=UTF8"]
+    volumes: ["./hr-db:/var/lib/postgresql/data", "./hr-db-init:/docker-entrypoint-initdb.d:ro", "./secret/hr-db-root.pass:/run/secrets/hr-db-root.pass:ro", "./secret/hr-prov.pass:/run/secrets/hr-prov.pass:ro"]
+    mem_limit: 512m
+    networks: [hr]
   # TVIEW demo (tview.thesunny.in): same PHP image as the bill demo, own MariaDB, invented companies rebuilt nightly
   tview-php:
     image: thesunny-bill-php:1
@@ -104,14 +140,40 @@ services:
     environment: ["MARIADB_DATABASE=tview_demo", "MARIADB_USER=tview_demo", "MARIADB_PASSWORD_FILE=/run/secrets/tview-db.pass", "MARIADB_RANDOM_ROOT_PASSWORD=1"]
     volumes: ["./tview-db:/var/lib/mysql", "./secret/tview-db.pass:/run/secrets/tview-db.pass:ro"]
     networks: [tview]
+  # TVIEW real app (receivables.thesunny.in): same code as the TVIEW demo in real mode (SSO logins only, one MariaDB
+  # database + one DB user per customer, provisioned on the first Open, Tally Connector sync at /api/tally.php).
+  # Secrets are files under ./secret, read-only.
+  tv-php:
+    # NO cron for real mode: run_auto_reminders and the nightly demo seed (app/cron/*) must never run for tenants;
+    # reminders are sent only by hand from the app. Do not add a host or container cron for this service.
+    image: thesunny-bill-php:1
+    container_name: thesunny-tv-php
+    restart: unless-stopped
+    environment: ["TVIEW_MODE=real"]
+    volumes: ["./tview:/var/www/tview-root:ro", "./tv-storage:/var/www/tview-root/app/storage", "./secret/tv-master.key:/run/secrets/tv-master.key:ro", "./secret/tv-prov.pass:/run/secrets/tv-prov.pass:ro", "./secret/sso-tview.key:/run/secrets/sso.key:ro", "./tv-php.ini:/usr/local/etc/php/conf.d/zz-tv.ini:ro"]
+    depends_on: [tv-db]
+    networks: [mailcow, tv]
+  # customer databases t<id>_tv; root only over the socket inside this container (backups: tools/tenant-backup.sh)
+  tv-db:
+    image: mariadb:11.4
+    container_name: thesunny-tv-db
+    restart: unless-stopped
+    command: ["--innodb-buffer-pool-size=128M", "--performance-schema=OFF", "--skip-name-resolve"]
+    environment: ["MARIADB_ROOT_PASSWORD_FILE=/run/secrets/tv-db-root.pass", "MARIADB_ROOT_HOST=localhost"]
+    volumes: ["./tv-db:/var/lib/mysql", "./tv-db-init:/docker-entrypoint-initdb.d:ro", "./secret/tv-db-root.pass:/run/secrets/tv-db-root.pass:ro", "./secret/tv-prov.pass:/run/secrets/tv-prov.pass:ro"]
+    networks: [tv]
 networks:
   tview:
+    internal: true
+  tv:
     internal: true
   bill:
     internal: true
   gst:
     internal: true
   hrms:
+    internal: true
+  hr:
     internal: true
   mailcow:
     external: true

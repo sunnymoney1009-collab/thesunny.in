@@ -1,0 +1,6 @@
+# Context is the repo root (docker build -f worker/Dockerfile .): send only what the image needs.
+*
+!site/fonts/
+!worker/
+worker/vendor/
+worker/composer.lock

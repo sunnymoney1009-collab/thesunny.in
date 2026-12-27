@@ -12,7 +12,7 @@ function audit_list(): array {
 // 'key=value' of the first of id, user_id, slug, plan_id present in the request (multipart falls back to $_POST).
 function audit_target(): string {
   $b = body() + $_POST;
-  foreach (['id', 'user_id', 'slug', 'plan_id'] as $k) if (isset($b[$k]) && is_scalar($b[$k]) && (string)$b[$k] !== '') return "$k=" . $b[$k];
+  foreach (['id', 'user_id', 'slug', 'plan_id', 'version_id', 'piece_id'] as $k) if (isset($b[$k]) && is_scalar($b[$k]) && (string)$b[$k] !== '') return "$k=" . $b[$k];
   return '';
 }
 

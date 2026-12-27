@@ -4,12 +4,14 @@ error_reporting(E_ALL);
 set_error_handler(function ($no, $msg, $file, $line) { throw new ErrorException($msg, 0, $no, $file, $line); });
 $GLOBALS['TS_TEST'] = true;
 putenv('TS_DB=:memory:');
+putenv('TS_MKT_DB=:memory:');
 foreach (glob(__DIR__ . '/../api/lib/*.php') as $lib) require_once $lib;
 
 function reset_test_state(): void {
-  foreach (['TS_PDO', 'TS_NOW', 'TS_COOKIE_IN', 'TS_COOKIE_OUT', 'TS_COOKIE_OPT', 'TS_HEADERS_IN', 'TS_HEADERS_OUT', 'TS_BODY', 'TS_RZP_FAKE', 'TS_RZP_CALLS'] as $k) unset($GLOBALS[$k]);
+  foreach (['TS_PDO', 'TS_NOW', 'TS_COOKIE_IN', 'TS_COOKIE_OUT', 'TS_COOKIE_OPT', 'TS_HEADERS_IN', 'TS_HEADERS_OUT', 'TS_BODY', 'TS_RZP_FAKE', 'TS_RZP_CALLS', 'TS_MKT_PDO'] as $k) unset($GLOBALS[$k]);
   $GLOBALS['TS_MAIL_FAKE'] = [];
   fresh_uploads();
+  fresh_mkt_key();
   fresh_db();
 }
 // Fresh temp root per test: <root>/up is TS_UPLOADS, <root>/src holds source images; the previous root is removed.
@@ -19,12 +21,19 @@ function fresh_uploads(): void {
   mkdir("$root/up", 0700, true); mkdir("$root/src", 0700);
   putenv("TS_UPLOADS=$root/up"); $GLOBALS['TS_UPL_ROOT'] = $root;
 }
+// Fresh 32-byte key file per test for marketing secrets; the previous one is removed.
+function fresh_mkt_key(): void {
+  if (!empty($GLOBALS['TS_MKT_KEYFILE']) && is_file($GLOBALS['TS_MKT_KEYFILE'])) unlink($GLOBALS['TS_MKT_KEYFILE']);
+  $f = sys_get_temp_dir() . '/ts-mktkey-' . bin2hex(random_bytes(6));
+  file_put_contents($f, random_bytes(32));
+  putenv("TS_MKT_KEY=$f"); putenv('TS_MKT_DB=:memory:'); $GLOBALS['TS_MKT_KEYFILE'] = $f;
+}
 function rm_tree(string $d): void {
   if (!is_dir($d)) return;
   foreach (array_diff(scandir($d), ['.', '..']) as $e) { $p = "$d/$e"; is_dir($p) ? rm_tree($p) : unlink($p); }
   rmdir($d);
 }
-register_shutdown_function(function () { if (!empty($GLOBALS['TS_UPL_ROOT'])) rm_tree($GLOBALS['TS_UPL_ROOT']); });
+register_shutdown_function(function () { if (!empty($GLOBALS['TS_MKT_KEYFILE']) && is_file($GLOBALS['TS_MKT_KEYFILE'])) unlink($GLOBALS['TS_MKT_KEYFILE']); if (!empty($GLOBALS['TS_UPL_ROOT'])) rm_tree($GLOBALS['TS_UPL_ROOT']); });
 function fresh_db(): PDO { $GLOBALS['TS_PDO'] = null; $db = db(); migrate($db); seed($db); return $db; }
 function assert_eq($expected, $actual, string $msg = ''): void {
   if ($expected !== $actual) throw new Exception(($msg ? "$msg: " : '') . 'expected ' . var_export($expected, true) . ', got ' . var_export($actual, true));

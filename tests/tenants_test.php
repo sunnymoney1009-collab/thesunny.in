@@ -37,6 +37,16 @@ function test_report_ignores_bad_names() {
   assert_eq(false, tenant_report_line(['size_mb' => 1])); assert_eq(false, tenant_report_line(['db' => ['a'], 'size_mb' => 1]));
   assert_eq(null, db()->query('SELECT size_mb FROM tenants')->fetchColumn());
 }
+function test_report_accepts_hr_db() {
+  $u = mkuser(); $t = tenant_ensure((int)$u['id'], 'hrms'); $n = $t['db_name'];
+  assert_true((bool)preg_match('/^t\d+_hr$/', $n), $n);
+  assert_eq(true, tenant_report_line(['db' => $n, 'size_mb' => 2, 'backup_at' => 1798200000]));
+  $r = tenant_ensure((int)$u['id'], 'hrms'); assert_eq(2.0, (float)$r['size_mb']); assert_eq(1798200000, (int)$r['last_backup']);
+  assert_eq(false, tenant_report_line(['db' => $n . 'x', 'size_mb' => 9]));
+  assert_eq(false, tenant_report_line(['db' => 't5_hrx', 'size_mb' => 9]));
+  db()->prepare("UPDATE tenants SET status = 'delete_requested' WHERE id = ?")->execute([$t['id']]);
+  assert_eq(true, tenant_report_line(['db' => $n, 'deleted' => true]));
+}
 function test_pending_deletes_lists_names() {
   [, $a] = mktenant('delete_requested'); mktenant('ready');
   assert_eq([$a['db_name']], tenants_pending_deletes());

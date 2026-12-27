@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const md = require('./tools/md.js');
 const OUT = path.join(__dirname, 'site');
-const V = '17';
+const V = '18';
 // GA4 Measurement ID (e.g. 'G-XXXXXXXXXX'). Empty = analytics off. Loads only after the visitor accepts cookies.
 const GA_ID = 'G-162KZDJS7N';
 // Google Tag Manager container (GA4 tags are configured inside GTM). Loads only after consent.
@@ -355,6 +355,27 @@ pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name
   <p id="admin-msg" class="letter-status" role="status" aria-live="polite" hidden></p>
   <div class="glass panel admin-panel" id="admin-panel"></div>
  </div>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
+pages['marketing-agent/act'] = head('Approval — thesunny.in', 'Marketing agent approval.', 'marketing-agent/act', '<meta name="robots" content="noindex, nofollow">\n') + acct('Marketing agent', 'Your decision', `
+ <div class="glass panel form narrow" id="mkt-act">
+  <p id="mkt-msg" role="status" aria-live="polite">Loading&hellip;</p>
+  <p id="mkt-sum" hidden></p>
+  <div id="mkt-form" hidden>
+   <label for="mkt-note" id="mkt-note-l">Note<textarea id="mkt-note" rows="4" maxlength="2000"></textarea></label>
+   <button class="btn btn-primary" type="button" id="mkt-go">Confirm</button>
+  </div>
+ </div>`) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt-act.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
+// the ?t= token is a bearer secret: no analytics on this page and no referrer to anyone
+pages['marketing-agent/act'] = pages['marketing-agent/act'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
+pages['marketing-agent/index'] = head('Marketing agent — thesunny.in', 'Owner marketing dashboard.', 'marketing-agent/index', '<meta name="robots" content="noindex, nofollow">\n') + acct('Marketing agent', 'AI Marketing Agent dashboard', `
+ <div id="mkt-app" hidden>
+  <div class="admin-tabs" id="mkt-tabs"></div>
+  <p id="mkt-flash" class="letter-status" role="status" aria-live="polite" hidden></p>
+  <div class="glass panel admin-panel" id="mkt-panel"></div>
+ </div>
+ <p id="mkt-login" class="glass panel" hidden>Please <a href="/admin.html">log in to the owner admin</a> first, then open this page again.</p>
+ <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.1" defer></script>\n<script src="/js/account.js');
+// media URLs are capability URLs: no analytics and no referrer
+pages['marketing-agent/index'] = pages['marketing-agent/index'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
 const legal = (h1, intro, body) => `${pageHero(h1, intro)}
 <section class="section section-tight"><div class="wrap"><article class="glass panel prose legal"><p><small>Last updated: 20 December 2026 (accounts, plans &amp; online payment added)</small></p>${body}</article></div></section>`;
 pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `
@@ -427,6 +448,7 @@ ${p.html}
  <p><a class="btn btn-ghost" href="/blog/">&larr; Back to all posts</a></p>
 </div></section>` + foot;
 fs.mkdirSync(path.join(OUT, 'blog'), { recursive: true });
+fs.mkdirSync(path.join(OUT, 'marketing-agent'), { recursive: true });
 
 for (const [name, html] of Object.entries(pages)) fs.writeFileSync(path.join(OUT, name + '.html'), html);
 fs.writeFileSync(path.join(OUT, 'img', 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E6BFF"/><stop offset="1" stop-color="#7C5CFF"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="#0B1B3F"/><text x="32" y="42" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="26" fill="url(#g)">SK</text></svg>`);

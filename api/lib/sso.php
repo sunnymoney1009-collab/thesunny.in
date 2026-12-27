@@ -3,10 +3,15 @@
 
 const SSO_TOKEN_TTL = 60;
 
-// Apps that support SSO, keyed by project slug. 'base' is the URL users are sent to (TS_SSO_HOST_GST overrides it for dev only).
+// Apps that support SSO, keyed by project slug. 'base' is the URL users are sent to (TS_SSO_HOST_GST / _HR / _TV override
+// it for dev only); 'path' is the app's SSO landing route; 'suffix' ends the tenant db name (t<id>_<suffix>).
 function sso_apps(): array {
-  $base = getenv('TS_SSO_HOST_GST');
-  return ['gst-bill' => ['suffix' => 'gst', 'host' => 'gst.thesunny.in', 'base' => rtrim($base !== false && $base !== '' ? $base : 'https://gst.thesunny.in', '/')]];
+  $base = fn(string $env, string $def) => rtrim(($v = getenv($env)) !== false && $v !== '' ? $v : $def, '/');
+  return [
+    'gst-bill' => ['suffix' => 'gst', 'host' => 'gst.thesunny.in', 'path' => '/sso.php', 'base' => $base('TS_SSO_HOST_GST', 'https://gst.thesunny.in')],
+    'hrms' => ['suffix' => 'hr', 'host' => 'hr.thesunny.in', 'path' => '/sso', 'base' => $base('TS_SSO_HOST_HR', 'https://hr.thesunny.in')],
+    'tview' => ['suffix' => 'tv', 'host' => 'receivables.thesunny.in', 'path' => '/sso.php', 'base' => $base('TS_SSO_HOST_TV', 'https://receivables.thesunny.in')],
+  ];
 }
 
 function tenant_ensure(int $uid, string $slug): array {
@@ -64,7 +69,7 @@ function sso_open(array $u, string $slug, string $next): array {
     ->execute([hash('sha256', $tok), hash('sha256', $nonce), $u['id'], $slug, $t['id'], $s['id_hash'], $a['state'] === 'expired' ? 1 : 0, $next === 'export' ? 'export' : '', now() + SSO_TOKEN_TTL, now(), client_ip()]);
   audit('user:' . $u['id'], 'sso-grant', $slug);
   try { usage_touch((int)$u['id'], $slug); } catch (Throwable $e) { error_log('usage_touch failed: ' . $e->getMessage()); }
-  return ['ok' => true, 'url' => $app['base'] . '/sso.php?t=' . $tok];
+  return ['ok' => true, 'url' => $app['base'] . $app['path'] . '?t=' . $tok];
 }
 
 // ---- server-to-server routes (called by the app over the internal network, guarded by a per-app key) ----
@@ -120,11 +125,26 @@ function sso_alive(array $b): array {
   if ($ts === false || in_array($ts, ['delete_requested', 'deleted'], true)) return $dead; // a workspace being deleted ends open app sessions
   $s = $db->prepare('SELECT 1 FROM sessions WHERE id_hash = ? AND user_id = ? AND expires > ? AND is_admin = 0'); $s->execute([$g['session_hash'], $g['user_id'], now()]);
   if (!$s->fetchColumn()) return $dead;
-  $u = $db->prepare('SELECT * FROM users WHERE id = ?'); $u->execute([$g['user_id']]); $u = $u->fetch();
+  return sso_user_state((int)$g['user_id'], $slug);
+}
+
+// What may this user do in this app right now? Shared by sso_alive (a session) and sso_tenant_state (a tenant's owner).
+function sso_user_state(int $uid, string $slug): array {
+  $dead = ['ok' => true, 'alive' => false, 'read_only' => false];
+  $u = db()->prepare('SELECT * FROM users WHERE id = ?'); $u->execute([$uid]); $u = $u->fetch();
   if (!$u || $u['blocked']) return $dead;
   $state = project_access($u, $slug)['state'];
   if (!in_array($state, ['trial', 'active', 'expired'], true)) return $dead;
   return ['ok' => true, 'alive' => true, 'read_only' => $state === 'expired'];
+}
+
+// May this tenant sync (Tally connector)? No session involved: the owner's access decides. Unknown or deleted tenant: not alive.
+function sso_tenant_state(array $b): array {
+  $slug = sso_guard($b); $dead = ['ok' => true, 'alive' => false, 'read_only' => false];
+  $tid = $b['tenant_id'] ?? null; if (!is_int($tid) && !(is_string($tid) && ctype_digit($tid))) return $dead;
+  $st = db()->prepare('SELECT user_id, status FROM tenants WHERE id = ? AND project_slug = ?'); $st->execute([(int)$tid, $slug]); $t = $st->fetch();
+  if (!$t || in_array($t['status'], ['delete_requested', 'deleted'], true)) return $dead;
+  return sso_user_state((int)$t['user_id'], $slug);
 }
 
 // The app reports the result of provisioning a tenant database. A delete_requested tenant is left alone.
@@ -158,7 +178,7 @@ function tenant_delete_request(int $id, string $confirm): array {
 // One report line from the backup host script: {"db","size_mb","backup_at"} or {"db","deleted":true}. False when ignored.
 function tenant_report_line(array $j): bool {
   $name = $j['db'] ?? null;
-  if (!is_string($name) || !preg_match('/^t[0-9]{1,9}_gst$/D', $name)) return false;
+  if (!is_string($name) || !preg_match('/^t[0-9]{1,9}_(gst|hr|tv)$/D', $name)) return false;
   $st = db()->prepare('SELECT id FROM tenants WHERE db_name = ?'); $st->execute([$name]); $id = $st->fetchColumn();
   if ($id === false) return false;
   if (!empty($j['deleted'])) {
