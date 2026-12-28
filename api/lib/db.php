@@ -26,6 +26,15 @@ CREATE TABLE IF NOT EXISTS mail_log (id INTEGER PRIMARY KEY, user_id INTEGER NOT
 CREATE TABLE IF NOT EXISTS sessions (id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS rate (key TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_key ON rate (key, ts);
+CREATE TABLE IF NOT EXISTS mkt_workspaces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','deleted')),
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS mkt_workspaces_user ON mkt_workspaces (user_id);
 SQL);
   migrate_projects($db);
   // Phase 2: Razorpay payment id on payments (added to existing databases once)
@@ -198,6 +207,8 @@ function seed(PDO $db): void {
     foreach ($rows as $r) $ins->execute([...$r, $r[2] === 'demo' ? 1 : 0]);
     seed_project_content($db); // once, with the rows; never re-run, so the owner's edits stay
   }
+  // Marketing agent catalogue entry: hidden until the admin publishes it. Outside the empty check so live DBs get it too.
+  $db->exec("INSERT OR IGNORE INTO projects (slug, title, kind, blurb, host, published, trial_eligible, sort, updated_at) VALUES ('marketing-agent', 'AI Marketing Agent', 'saas', 'Posts, reels and videos from your website, approved by you by email.', 'thesunny.in', 0, 1, 20, 0)");
   $db->exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('trial_days','90'), ('reminders','on'), ('trial_mode','account')");
 }
 

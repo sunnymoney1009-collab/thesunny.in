@@ -13,7 +13,7 @@ function me(): array {
   $ts = db()->prepare('SELECT project_slug, status FROM tenants WHERE user_id = ?'); $ts->execute([$u['id']]); $tenants = $ts->fetchAll(PDO::FETCH_KEY_PAIR); // read only: me() never creates tenants
   foreach (db()->query("SELECT slug, title, host, app_host, blurb, trial_eligible FROM projects WHERE kind IN ('saas','demo') AND published = 1 AND host IS NOT NULL AND host <> '' ORDER BY sort") as $p) {
     $sso = isset(sso_apps()[$p['slug']]) && (string)$p['app_host'] !== ''; // real app only once the admin has set app_host
-    $projects[] = $p + ['sso' => $sso, 'tenant_status' => $sso ? ($tenants[$p['slug']] ?? null) : null, 'allowed' => allowed($u, $p['slug']), 'access' => project_access($u, $p['slug'])];
+    $projects[] = $p + ['sso' => $sso, 'tenant_status' => $sso ? ($tenants[$p['slug']] ?? null) : null, 'open_url' => $p['slug'] === 'marketing-agent' ? '/marketing-agent/dashboard/' : null, 'allowed' => allowed($u, $p['slug']), 'access' => project_access($u, $p['slug'])];
   }
   return ['ok' => true, 'name' => $u['name'], 'email' => $u['email'], 'status' => user_status($u), 'plan' => $plan, 'mobile' => (string)($u['mobile'] ?? ''), 'role' => (string)($u['role'] ?? 'customer'), 'trial_mode' => trial_mode(), 'trial_days' => (int)setting('trial_days', '90'),
     'unread' => function_exists('notifications_unread') ? notifications_unread($u) : 0, 'recent' => recent_projects((int)$u['id']), 'projects' => $projects, 'csrf' => $u['csrf']];

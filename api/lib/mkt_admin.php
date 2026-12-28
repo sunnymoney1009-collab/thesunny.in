@@ -1,11 +1,11 @@
 <?php
 // Dashboard API for the marketing agent (Task 11). Reads are plain arrays; every POST goes through adm() (audited, CSRF) in router.php.
-// Nothing here publishes anything: Phase 1 only approves, edits and exports content.
+// Nothing here calls a social API: posting is done by the worker (worker/lib/pub_*.php); this file only reads state and queues Retry/Cancel.
 
 const MKT_MUSIC_MAX = 15 * 1024 * 1024;
 const MKT_JOB_STATUSES = ['queued', 'running', 'done', 'failed'];
 
-function mkt_admin_media_root(): string { return rtrim(getenv('TS_MKT_MEDIA') ?: '/var/www/mkt-media', '/\\'); }
+function mkt_admin_media_root(): string { return mkt_ws_media_root(); }
 function mkt_admin_fail(string $m): array { return ['ok' => false, 'msg' => $m]; }
 // Audit actor of the signed-in owner (same form as adm() uses).
 function mkt_admin_actor(): string { $a = current_admin(); return $a ? 'admin:' . $a['id'] : 'admin'; }
@@ -17,7 +17,7 @@ function mkt_rel_ok($rel): string {
   return preg_match('~^[A-Za-z0-9._/-]+$~', $rel) ? $rel : '';
 }
 function mkt_media_url(string $key, string $rel): string {
-  return MKT_MEDIA_URL . $key . '/' . implode('/', array_map('rawurlencode', explode('/', $rel)));
+  return mkt_ws_media_url_base() . $key . '/' . implode('/', array_map('rawurlencode', explode('/', $rel)));
 }
 
 // files_json -> ['image' => url, 'thumb' => url, 'video' => url, 'yt_thumb' => url, 'slides' => [url...]] (only what exists in the record)
@@ -48,6 +48,7 @@ function mkt_overview(): array {
     'videos' => (int)$one("SELECT COUNT(*) $cur WHERE p.format IN $vids"),
     'pending' => (int)$one("SELECT COUNT(*) FROM campaigns c JOIN versions v ON v.campaign_id = c.id AND v.n = c.current_version WHERE v.status = 'sent' AND c.status NOT IN ('approved','rejected')"),
     'approved' => (int)$one("SELECT COUNT(*) FROM campaigns WHERE status = 'approved'"),
+    'posted_month' => (int)$one("SELECT COUNT(*) FROM publications WHERE status = 'posted' AND posted_at >= ?", [mkt_month_start()]),
     'failed_jobs' => (int)$one("SELECT COUNT(*) FROM jobs WHERE status = 'failed'"),
     'spend_usd_month' => round($spend, 4),
     'budget_left_usd' => round(budget_left_usd(), 4)];
@@ -66,7 +67,20 @@ function mkt_campaigns(string $status = ''): array {
   $rows = mkt_db()->query("SELECT c.id, c.name, c.objective, c.language, c.platforms, c.status, c.current_version, c.budget_used, c.created_at, v.status AS version_status, v.id AS version_id,
       (SELECT COUNT(*) FROM pieces p WHERE p.version_id = v.id) AS pieces
     FROM campaigns c LEFT JOIN versions v ON v.campaign_id = c.id AND v.n = c.current_version $where ORDER BY c.id DESC LIMIT 300")->fetchAll();
+  $by = [];
+  foreach (mkt_db()->query('SELECT campaign_id, status FROM publications') as $b) $by[(int)$b['campaign_id']][] = (string)$b['status'];
+  foreach ($rows as &$r) $r['publish_status'] = mkt_publish_status($by[(int)$r['id']] ?? []);
+  unset($r);
   return ['ok' => true, 'campaigns' => $rows];
+}
+
+// A publication row as the browser may see it: explicit fields only (never container_id, which can hold a YouTube upload URL).
+function mkt_pub_view(array $b): array {
+  $note = (string)($b['note'] ?? '');
+  return ['id' => (int)$b['id'], 'version_id' => (int)$b['version_id'], 'target' => (string)$b['target'], 'status' => (string)$b['status'], 'note' => $note,
+    'permalink' => (string)($b['permalink'] ?? ''), 'error' => (string)($b['error'] ?? ''), 'posted_at' => $b['posted_at'] === null ? null : (int)$b['posted_at'],
+    'saved_fail' => str_starts_with($note, MKT_PUB_SAVED_FAIL), 'not_connected' => (string)$b['status'] === 'skipped' && pub_note_not_connected($note), 'maybe' => str_starts_with($note, MKT_PUB_MAYBE) || str_starts_with($note, MKT_PUB_INTERRUPTED),
+    'yt_private' => str_contains($note, MKT_PUB_YT_PRIVATE)];
 }
 
 function mkt_campaign(int $id): array {
@@ -75,8 +89,12 @@ function mkt_campaign(int $id): array {
   $c = $st->fetch();
   if (!$c) json_out(['ok' => false, 'msg' => 'Campaign not found.'], 404);
   $key = (string)$c['media_key'];
-  $vs = $db->prepare('SELECT id, n, status, summary, note, decision, sent_at, decided_at FROM versions WHERE campaign_id = ? ORDER BY n DESC'); $vs->execute([$id]);
-  $ps = $db->prepare('SELECT id, platform, format, hook, caption, hashtags, cta, slot_at, script_json, files_json, status FROM pieces WHERE version_id = ? ORDER BY slot_at, id');
+  $vs = $db->prepare('SELECT id, n, status, summary, note, decision, sent_at, decided_at, brief_json FROM versions WHERE campaign_id = ? ORDER BY n DESC'); $vs->execute([$id]);
+  $pubs = [];
+  $pst = [];
+  foreach (pub_rows($id) as $b) { $pubs[(int)$b['piece_id']][] = mkt_pub_view($b); $pst[] = (string)$b['status']; }
+  $c['publish_status'] = mkt_publish_status($pst);
+  $ps = $db->prepare('SELECT id, platform, format, hook, caption, hashtags, cta, slot_at, script_json, files_json, status, flags_json FROM pieces WHERE version_id = ? ORDER BY slot_at, id');
   $versions = [];
   foreach ($vs->fetchAll() as $v) {
     $ps->execute([$v['id']]);
@@ -84,8 +102,11 @@ function mkt_campaign(int $id): array {
     foreach ($ps->fetchAll() as $i => $p) {
       $p['index'] = $i; $p['media'] = mkt_piece_urls($key, (string)$p['files_json']); unset($p['files_json']);
       $p['script'] = json_decode($p['script_json'], true) ?: new stdClass(); unset($p['script_json']);
+      $p['flags'] = mkt_flags_list($p['flags_json']); unset($p['flags_json']);
+      $p['pub_rows'] = $pubs[(int)$p['id']] ?? [];
       $pieces[] = $p;
     }
+    $v['sources'] = mkt_brief_sources(json_decode((string)$v['brief_json'], true) ?: []); unset($v['brief_json']);
     $v['pieces'] = $pieces; $v['editable'] = $v['status'] === 'sent' && (int)$v['n'] === (int)$c['current_version'];
     $versions[] = $v;
   }
@@ -139,7 +160,7 @@ function mkt_jobs_list(string $status = 'failed'): array {
 const MKT_SETTING_DEFAULTS = ['owner_emails' => '', 'budget_inr_month' => '3000', 'usd_inr' => '85', 'text_provider' => 'claude', 'image_provider' => 'openai', 'voice_provider' => 'openai',
   'claude_model' => 'claude-opus-5-5', 'gemini_model' => 'gemini-2.5-flash', 'openai_image_model' => 'gpt-image-1', 'gemini_image_model' => 'gemini-2.5-flash-image',
   'openai_tts_model' => 'gpt-4o-mini-tts', 'gemini_tts_model' => 'gemini-2.5-flash-preview-tts', 'brand_line' => 'thesunny.in - business software by Sunny Kumar',
-  'contact_line' => 'thesunny.in', 'default_lang' => 'en'];
+  'contact_line' => 'thesunny.in', 'default_lang' => 'en', 'src_site' => '1', 'src_social' => '1', 'src_manual' => '1'];
 const MKT_SECRETS = ['anthropic_key', 'openai_key', 'gemini_key'];
 
 // Secrets are write-only: only *_set booleans leave the server.
@@ -183,6 +204,13 @@ function mkt_settings_save(array $in): array {
     $v = $str($k, 60);
     if (!preg_match('/^[A-Za-z0-9._-]{1,60}$/', $v)) return mkt_admin_fail("$k looks wrong.");
     $w[$k] = $v;
+  }
+  foreach (['src_site', 'src_social', 'src_manual'] as $k) {
+    if (!$has($k)) continue;
+    $v = $in[$k];
+    if ($v === true || $v === 1 || $v === '1') $w[$k] = '1';
+    elseif ($v === false || $v === 0 || $v === '0') $w[$k] = '0';
+    else return mkt_admin_fail("$k must be 1 or 0.");
   }
   foreach (['brand_line', 'contact_line'] as $k) if ($has($k)) $w[$k] = $str($k, 200);
   $secrets = [];
@@ -371,6 +399,18 @@ function mkt_get_routes(): array {
     '/api/mkt/jobs' => fn() => mkt_jobs_list((string)($_GET['status'] ?? 'failed')),
     '/api/mkt/ai-calls' => fn() => mkt_ai_calls(is_numeric($_GET['page'] ?? null) ? (int)$_GET['page'] : 1),
     '/api/mkt/pack' => fn() => mkt_pack((int)($_GET['version'] ?? 0)),
+    '/api/mkt/connections' => fn() => mkt_connections(),
+    '/api/mkt/mydata' => fn() => mydata_list(),
+  ];
+}
+
+// These handle their own admin check (the callback arrives cross-site without the Strict cookie), so routes() does not wrap them.
+function mkt_open_get_routes(): array {
+  return [
+    '/api/mkt/oauth/meta/start' => fn() => mkt_oauth_start_route('meta'),
+    '/api/mkt/oauth/google/start' => fn() => mkt_oauth_start_route('google'),
+    '/api/mkt/oauth/meta/callback' => fn() => mkt_oauth_callback_route('meta'),
+    '/api/mkt/oauth/google/callback' => fn() => mkt_oauth_callback_route('google'),
   ];
 }
 
@@ -385,14 +425,24 @@ function mkt_post_routes(): array {
     '/api/mkt/kb-refresh' => ['mkt-kb-refresh', function () { return mkt_kb_refresh_queue(); }],
     '/api/mkt/job-retry' => ['mkt-job-retry', function () use ($in) { return mkt_job_retry((int)($in()['id'] ?? 0)); }],
     '/api/mkt/music-upload' => ['mkt-music-upload', function () { return mkt_music_upload($_FILES['file'] ?? null); }],
+    '/api/mkt/mydata-note' => ['mkt-mydata-note', function () use ($in) { return mydata_note_save($in()); }],
+    '/api/mkt/mydata-note-delete' => ['mkt-mydata-note-delete', function () use ($in) { return mydata_note_delete((int)($in()['id'] ?? 0)); }],
+    '/api/mkt/mydata-upload' => ['mkt-mydata-upload', function () { return mydata_upload($_FILES['file'] ?? null); }],
+    '/api/mkt/mydata-file-delete' => ['mkt-mydata-file-delete', function () use ($in) { return mydata_file_delete((int)($in()['id'] ?? 0)); }],
     '/api/mkt/asset-delete' => ['mkt-asset-delete', function () use ($in) { return mkt_asset_delete((int)($in()['id'] ?? 0)); }],
+    '/api/mkt/pub-retry' => ['mkt-pub-retry', function () use ($in) { return pub_retry((int)($in()['id'] ?? 0)); }],
+    '/api/mkt/pub-cancel' => ['mkt-pub-cancel', function () use ($in) { return pub_cancel((int)($in()['id'] ?? 0)); }],
+    '/api/mkt/connection-save' => ['mkt-connection-save', function () use ($in) { return mkt_connection_save($in()); }],
+    '/api/mkt/disconnect' => ['mkt-disconnect', function () use ($in) { $p = $in()['p'] ?? ''; return mkt_disconnect(is_string($p) ? $p : ''); }],
   ];
 }
 
 // ---------- worker status box (Overview, refreshed every 10 s) ----------
 const MKT_JOB_LABELS = ['make_brief' => 'Reading your command and planning the campaign', 'render_piece' => 'Making a post / video',
   'send_approval' => 'Sending the approval mail', 'reply' => 'Reading your reply', 'revise' => 'Making your changes (new version)',
-  'kb_refresh' => 'Reading the thesunny.in pages'];
+  'kb_refresh' => 'Reading the thesunny.in pages', 'mydata_pdf' => 'Reading your PDF',
+  'publish' => 'Posting to social media', 'social_import' => 'Reading your old social posts (style)',
+  'member_job' => 'Working for a member workspace'];
 const MKT_FORMAT_LABELS = ['ig_post' => 'Instagram post', 'ig_story' => 'Instagram story', 'ig_reel' => 'Instagram reel', 'fb_post' => 'Facebook post',
   'fb_story' => 'Facebook story', 'fb_reel' => 'Facebook reel', 'yt_short' => 'YouTube Short', 'yt_video' => 'YouTube video', 'yt_thumb' => 'YouTube thumbnail', 'banner' => 'Banner'];
 // payload -> [campaign_id|null, short detail]

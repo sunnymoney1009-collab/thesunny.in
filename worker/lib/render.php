@@ -11,7 +11,7 @@ const MKT_THUMB_W = 540;
 
 // ---------- helpers ----------
 
-function mkt_media_root(): string { return rtrim(getenv('TS_MKT_MEDIA') ?: '/var/www/mkt-media', '/\\'); }
+function mkt_media_root(): string { return mkt_ws_media_root(); }
 function mkt_fonts_dir(): string { return rtrim(getenv('MKT_FONTS') ?: '/app/fonts', '/\\'); }
 
 /** Runs $argv (no shell). Returns [exit code, stdout, stderr]; a timeout kills the process and gives code 124. */
@@ -68,10 +68,12 @@ function render_size_for(string $format): string {
 // ---------- poster ----------
 
 function mkt_brand_svg(): string {
+  $b = mkt_brand(); [$c1, $c2, $c3] = $b['colors'];
+  $ini = htmlspecialchars($b['initials'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
   return '<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="skg" x1="0" y1="0" x2="1" y2="1">'
-    . '<stop offset="0" stop-color="#1E6BFF"/><stop offset="1" stop-color="#7C5CFF"/></linearGradient></defs>'
-    . '<rect x="2" y="2" width="60" height="60" rx="14" fill="#0B1B3F" stroke="rgba(255,255,255,.25)" stroke-width="1.5"/>'
-    . '<text x="32" y="42" text-anchor="middle" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="800" font-size="26" fill="url(#skg)">SK</text></svg>';
+    . '<stop offset="0" stop-color="' . $c2 . '"/><stop offset="1" stop-color="' . $c3 . '"/></linearGradient></defs>'
+    . '<rect x="2" y="2" width="60" height="60" rx="14" fill="' . $c1 . '" stroke="rgba(255,255,255,.25)" stroke-width="1.5"/>'
+    . '<text x="32" y="42" text-anchor="middle" font-family="Inter,Arial,Helvetica,sans-serif" font-weight="800" font-size="26" fill="url(#skg)">' . $ini . '</text></svg>';
 }
 
 /** The poster HTML for $spec (see render_poster). Optional keys: bg_kind 'ai'|'shot', overlay (bool), endcard (bool). */
@@ -241,17 +243,30 @@ function ffmpeg_args(array $plan, string $voice, ?string $music, string $out, in
 
 // ---------- backgrounds and assets ----------
 
+// Workspace 0 keeps its named colours; members get their own hex values.
+function mkt_bg_colour_names(): string {
+  [$c1, $c2, $c3] = mkt_brand()['colors'];
+  return mkt_ws_current() === 0 ? "navy $c1, electric blue $c2 and purple $c3" : "$c1, $c2 and $c3";
+}
+
 function mkt_bg_prompt(string $prompt): string {
   $p = trim($prompt) !== '' ? trim($prompt) : 'soft flowing shapes in navy blue, electric blue and purple light';
-  return "Abstract background image for a marketing poster: $p. Brand colours navy #0B1B3F, electric blue #1E6BFF and purple #7C5CFF. "
+  return "Abstract background image for a marketing poster: $p. Brand colours " . mkt_bg_colour_names() . ". "
     . 'Abstract background only: no text, no letters, no numbers, no logos, no UI, no screens, no people.';
 }
 
 /**
- * Background for a poster: [path, 'shot'|'ai']. A https://thesunny.in/uploads/<file> (or /uploads/<file>) screenshot is used when that file exists
+ * Background for a poster: [path, 'shot'|'ai']. 'mydata:<id>' uses that private My Data image (copied to <version>/.src/). A https://thesunny.in/uploads/<file> (or /uploads/<file>) screenshot is used when that file exists
  * (basename only); otherwise an AI background, cached per (piece, size) in $cache_dir.
  */
 function render_bg(string $screenshot, string $prompt, string $size, string $cache_dir, int $piece_id, ?int $cid): array {
+  if (preg_match('/^mydata:(\d{1,9})\z/', $screenshot, $m)) {
+    // My Data image: copied into this campaign's own (non-public) .src folder, so deleting it later does not break the post.
+    $copy = mydata_copy_to((int)$m[1], dirname($cache_dir) . '/.src');
+    if ($copy !== '') return [$copy, 'shot'];
+    mkt_event('mydata_missing', "My Data image {$m[1]} not found for piece $piece_id: using an AI background", $cid);
+    if (function_exists('mkt_log')) mkt_log("render: My Data image {$m[1]} missing for piece $piece_id, AI background used");
+  }
   if (preg_match('#^(?:https://thesunny\.in)?/uploads/([^?\#]+)$#', $screenshot, $m)) {
     $name = basename(rawurldecode($m[1]));
     $file = rtrim(getenv('TS_UPLOADS') ?: '/var/www/uploads', '/\\') . '/' . $name;
@@ -305,7 +320,13 @@ function render_piece(int $piece_id): void {
   $script = json_decode((string)$p['script_json'], true) ?: [];
   $size = render_size_for($format);
   $lang = $c['language'] === 'hi' ? 'hi' : 'en';
-  $base = ['logo_path' => mkt_asset_path('logo'), 'lang' => $lang, 'contact' => (string)mkt_setting('contact_line', 'thesunny.in'), 'cta' => (string)$p['cta']];
+  $brand = mkt_brand();
+  $logo = '';
+  if ($brand['logo_file_id'] !== null) {
+    $lrow = mkt_row('SELECT * FROM mydata_files WHERE id = ?', [$brand['logo_file_id']]);
+    if ($lrow) $logo = mydata_file_path($lrow);
+  }
+  $base = ['logo_path' => $logo !== '' ? $logo : mkt_asset_path('logo'), 'lang' => $lang, 'contact' => $brand['contact_line'], 'cta' => (string)$p['cta']];
   $shot = (string)($visual['kind'] ?? '') === 'ai_bg' ? '' : (string)($visual['screenshot'] ?? $visual['url'] ?? '');
   $prompt = (string)($visual['bg_prompt'] ?? $visual['prompt'] ?? '');
   $cache = "$dir/.bg";
@@ -372,7 +393,7 @@ function render_video(array $p, array $c, array $script, string $size, callable 
       render_poster(['size' => $size, 'headline' => (string)($sc['text'] ?? ''), 'subline' => '', 'bg_path' => null, 'overlay' => true] + $base, "$tmp/o$i.png");
       $plan['scenes'][] = ['overlay' => "$tmp/o$i.png", 'dur' => $durs[$i]];
     }
-    render_poster(['size' => $size, 'headline' => (string)$p['cta'] ?: 'Start your 90-day free trial', 'subline' => '', 'cta' => '', 'bg_path' => null, 'endcard' => true] + $base, "$tmp/end.png");
+    render_poster(['size' => $size, 'headline' => (string)$p['cta'] ?: (mkt_ws_current() === 0 ? 'Start your 90-day free trial' : 'Ask for ' . mkt_brand()['cta_text']), 'subline' => '', 'cta' => '', 'bg_path' => null, 'endcard' => true] + $base, "$tmp/end.png");
     $lines = array_map(fn($s) => trim((string)($s['voiceover'] ?? '')), $scenes);
     file_put_contents($plan['ass'], ass_subtitles($lines, $durs, $w, $h, $base['lang']));
     $voice = '';

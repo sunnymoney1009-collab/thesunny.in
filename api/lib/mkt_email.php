@@ -17,6 +17,8 @@ function send_notice(string $subject, string $text, ?int $campaign_id = null): b
   return $sent > 0;
 }
 
+const MKT_SOURCE_LABELS = ['site' => 'website', 'social' => 'old posts (style)', 'manual' => 'my data'];
+
 const MKT_MEDIA_URL = 'https://thesunny.in/mkt-media/';
 const MKT_ACT_URL = 'https://thesunny.in/marketing-agent/act.html?t=';
 
@@ -40,6 +42,7 @@ function mkt_approval_body(array $c, array $v, array $pieces, array $tok, bool $
   $links = [[$tok['approve'], 'APPROVE', '#1E6BFF'], [$tok['changes'], 'REQUEST CHANGES', '#7C5CFF'], [$tok['reject'], 'REJECT', '#0B1B3F']];
   $footer = 'Reply to this mail with changes, or press a button. Nothing is posted until you press APPROVE.';
   $notice = 'Attachments in your mail were not used.';
+  $sources = implode(', ', array_map(fn($s) => MKT_SOURCE_LABELS[$s], mkt_brief_sources(json_decode((string)$v['brief_json'], true) ?: [])));
   $changed = (int)$v['n'] > 1 && trim((string)$v['summary']) !== '';
 
   $html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
@@ -50,11 +53,11 @@ function mkt_approval_body(array $c, array $v, array $pieces, array $tok, bool $
     . '<div style="font-size:22px;font-weight:bold;margin-top:6px">' . $h($title) . '</div></td></tr>'
     . '<tr><td style="padding:16px 20px;font-size:14px;line-height:1.5">'
     . '<b>Objective:</b> ' . $h((string)$c['objective']) . '<br><b>Audience:</b> ' . $h((string)$c['audience'])
-    . '<br><b>Platforms:</b> ' . $h($platforms) . '<br><b>Version:</b> v' . (int)$v['n']
+    . '<br><b>Platforms:</b> ' . $h($platforms) . '<br><b>Sources:</b> ' . $h($sources) . '<br><b>Version:</b> v' . (int)$v['n']
     . ($changed ? '<br><b>What changed:</b> ' . $h((string)$v['summary']) : '')
     . ($ignored ? '<p style="margin:12px 0 0;padding:8px 10px;background:#fff6e0;color:#7a5200">' . $notice . '</p>' : '')
     . '</td></tr>';
-  $text = "AI Marketing Agent - Content Ready for Approval\n$title\n\nObjective: {$c['objective']}\nAudience: {$c['audience']}\nPlatforms: $platforms\nVersion: v{$v['n']}\n";
+  $text = "AI Marketing Agent - Content Ready for Approval\n$title\n\nObjective: {$c['objective']}\nAudience: {$c['audience']}\nPlatforms: $platforms\nSources: $sources\nVersion: v{$v['n']}\n";
   if ($changed) $text .= "What changed: {$v['summary']}\n";
   if ($ignored) $text .= "\n$notice\n";
 
@@ -63,17 +66,20 @@ function mkt_approval_body(array $c, array $v, array $pieces, array $tok, bool $
     $label = mkt_format_label((string)$p['format']);
     $thumb = (string)($f['thumb'] ?? $f['image'] ?? '');
     $video = (string)($f['video'] ?? '');
+    $fl = mkt_flags_list($p['flags_json'] ?? '[]');
+    $flags = $fl ? '⚠ Check this: ' . implode(', ', $fl) . ' (not found in your website or My Data)' : '';
     $slot = mkt_slot_label($p['slot_at'] !== null ? (int)$p['slot_at'] : null);
     $html .= '<tr><td style="padding:14px 20px;border-top:1px solid #e3e7f0"><div style="font-size:16px;font-weight:bold;color:#1E6BFF">' . $h($label) . '</div>'
       . '<div style="font-size:12px;color:#667">' . $h((string)$p['format']) . '</div>'
       . ($thumb !== '' ? '<img src="' . $h($media . $thumb) . '" width="280" alt="' . $h("$label preview") . '" style="display:block;width:280px;max-width:100%;height:auto;margin:8px 0;border:0">' : '')
       . '<div style="font-size:14px;line-height:1.5;margin:6px 0">' . nl2br($h((string)$p['caption']), false) . '</div>'
       . ($p['hashtags'] !== '' ? '<div style="font-size:13px;color:#7C5CFF">' . $h((string)$p['hashtags']) . '</div>' : '')
+      . ($flags !== '' ? '<div style="font-size:13px;margin-top:6px;padding:6px 8px;background:#fff6e0;color:#7a5200">' . $h($flags) . '</div>' : '')
       . ($slot !== '' ? '<div style="font-size:13px;margin-top:6px"><b>Suggested:</b> ' . $h($slot) . '</div>' : '')
       . ($video !== '' ? '<div style="margin-top:6px"><a href="' . $h($media . $video) . '" style="color:#1E6BFF;font-weight:bold">Watch video</a></div>' : '')
       . '</td></tr>';
     $text .= "\n--- " . ($i + 1) . ". $label ---\n" . $p['caption'] . "\n" . ($p['hashtags'] !== '' ? $p['hashtags'] . "\n" : '')
-      . ($slot !== '' ? "Suggested: $slot\n" : '') . ($thumb !== '' ? 'Preview: ' . $media . $thumb . "\n" : '') . ($video !== '' ? 'Watch video: ' . $media . $video . "\n" : '');
+      . ($flags !== '' ? "$flags\n" : '') . ($slot !== '' ? "Suggested: $slot\n" : '') . ($thumb !== '' ? 'Preview: ' . $media . $thumb . "\n" : '') . ($video !== '' ? 'Watch video: ' . $media . $video . "\n" : '');
   }
 
   $html .= '<tr><td style="padding:18px 20px;border-top:1px solid #e3e7f0"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">';
@@ -114,4 +120,79 @@ function send_approval(int $version_id): void {
   if ($first === null) { mkt_event('approval_fail', "v{$v['n']}: every send failed", (int)$c['id']); throw new RuntimeException('send_approval: all sends failed'); }
   $db->prepare("UPDATE versions SET status = 'sent', sent_at = ?, message_id = ? WHERE id = ? AND status = 'rendering'")->execute([now(), $first, $version_id]);
   mkt_event('approval_sent', "v{$v['n']} sent to " . count($owners) . ' owner(s)', (int)$c['id']);
+}
+
+// ---------- Phase 2: publish summary, "now posted" and reconnect mails ----------
+
+const MKT_PUB_PLATFORM_LABEL = ['meta' => 'Facebook/Instagram', 'google' => 'YouTube'];
+
+function pub_target_label(string $format): string {
+  return isset(MKT_PUB_TARGETS[$format]) ? mkt_format_label($format) : ucfirst(str_replace('_', ' ', $format));
+}
+function mkt_pub_status_label(array $r): string {
+  if ($r['status'] === 'failed' && str_starts_with((string)$r['note'], MKT_PUB_SAVED_FAIL)) return 'Posted (status not saved, do not Retry)';
+  if ($r['status'] === 'failed' && (str_starts_with((string)$r['note'], MKT_PUB_MAYBE) || str_starts_with((string)$r['note'], MKT_PUB_INTERRUPTED))) return 'Check before Retry';
+  return ['posted' => 'Posted', 'failed' => 'Failed', 'skipped' => 'Skipped', 'cancelled' => 'Cancelled', 'by_hand' => 'Post by hand'][$r['status']] ?? ucfirst((string)$r['status']);
+}
+
+// Sends the summary once, when every row is final. publish_summary_at is set only after a mail went out.
+// Never lists container_id, remote ids or any token: only target, status, permalink and the note.
+function send_publish_summary(int $campaign_id): void {
+  $c = mkt_row('SELECT * FROM campaigns WHERE id = ?', [$campaign_id]);
+  if (!$c || $c['publish_summary_at'] !== null) return;
+  $rows = pub_rows($campaign_id);
+  if (!$rows) return;
+  $n = (int)$c['current_version'];
+  $posted = count(array_filter($rows, fn($r) => $r['status'] === 'posted'));
+  $done = count(array_filter($rows, fn($r) => in_array($r['status'], ['posted', 'by_hand'], true)));
+  $word = $done === count($rows) ? 'Posted' : ($posted > 0 ? 'Partly posted' : 'Not posted');
+  $subject = "AI Marketing Agent – $word: {$c['name']} [MA-{$c['id']}v{$n}]";
+  $text = "Posting finished for {$c['name']}.\n\n";
+  $html = '<h2 style="margin:0 0 12px">' . $word . ': ' . mkt_h($c['name']) . '</h2><ul style="padding-left:18px">';
+  $hand = [];
+  foreach ($rows as $r) {
+    $label = pub_target_label((string)$r['format']); $st = mkt_pub_status_label($r);
+    $note = trim((string)($r['note'] ?: ($r['status'] === 'failed' ? $r['error'] : '')));
+    $link = (string)$r['permalink'];
+    $text .= "- $label: $st" . ($link !== '' ? " $link" : '') . ($note !== '' ? " ($note)" : '') . "\n";
+    $html .= '<li><b>' . mkt_h($label) . '</b>: ' . mkt_h($st) . ($link !== '' ? ' <a href="' . mkt_h($link) . '">' . mkt_h($link) . '</a>' : '')
+      . ($note !== '' ? ' <i>(' . mkt_h($note) . ')</i>' : '') . '</li>';
+    if ($r['status'] === 'by_hand') $hand[] = [$r, $label];
+  }
+  $html .= '</ul>';
+  if ($hand) {
+    $text .= "\nPost by hand:\n"; $html .= '<h3>Post by hand</h3><ul style="padding-left:18px">';
+    foreach ($hand as [$r, $label]) {
+      $pc = mkt_row('SELECT caption, files_json FROM pieces WHERE id = ?', [$r['piece_id']]) ?: [];
+      $urls = mkt_piece_urls((string)$c['media_key'], (string)($pc['files_json'] ?? ''));
+      $flat = array_values(array_filter(array_merge(array_filter($urls, 'is_string'), (array)($urls['slides'] ?? [])), 'is_string'));
+      $cap = trim((string)($pc['caption'] ?? ''));
+      $text .= "- $label" . ($cap !== '' ? ": $cap" : '') . "\n";
+      $html .= '<li><b>' . mkt_h($label) . '</b>' . ($cap !== '' ? '<br>' . nl2br(mkt_h($cap)) : '');
+      foreach ($flat as $u) { $text .= "  $u\n"; $html .= '<br><a href="' . mkt_h($u) . '">' . mkt_h($u) . '</a>'; }
+      $html .= '</li>';
+    }
+    $html .= '</ul>';
+  }
+  $sent = 0;
+  foreach (mkt_owner_emails() as $to) if (mail_send_html($to, $subject, $html, $text, ['from' => MKT_MAIL_FROM, 'from_name' => MKT_MAIL_NAME]) !== null) $sent++;
+  if (!$sent) { mkt_event('publish_summary_fail', 'no summary mail could be sent', $campaign_id); return; }
+  mkt_db()->prepare('UPDATE campaigns SET publish_summary_at = ? WHERE id = ? AND publish_summary_at IS NULL')->execute([now(), $campaign_id]);
+  mkt_event('publish_summary', 'summary sent', $campaign_id);
+}
+
+// Short mail when a row posts after the summary already went out (Retry).
+function send_publish_late(int $pub_id): void {
+  $r = mkt_row('SELECT b.*, p.format, c.name FROM publications b JOIN pieces p ON p.id = b.piece_id JOIN campaigns c ON c.id = b.campaign_id WHERE b.id = ?', [$pub_id]);
+  if (!$r || $r['status'] !== 'posted') return;
+  $text = pub_target_label((string)$r['format']) . " is now posted for {$r['name']}.\n" . ($r['permalink'] ? $r['permalink'] . "\n" : '')
+    . ($r['note'] ? "Note: {$r['note']}\n" : '');
+  send_notice("AI Marketing Agent – Now posted: {$r['name']}", $text, (int)$r['campaign_id']);
+}
+
+function send_reconnect(string $p, string $err): bool {
+  $name = MKT_PUB_PLATFORM_LABEL[$p] ?? ucfirst($p);
+  $text = "The $name connection stopped working, so posting to it failed.\n\nReason: " . mb_substr(mkt_redact($err), 0, 300)
+    . "\n\nReconnect it in the marketing dashboard under Settings, then press Retry on the failed posts.\n\nYou get this mail at most once a day per platform.";
+  return send_notice("AI Marketing Agent – reconnect $name in Settings", $text, null);
 }

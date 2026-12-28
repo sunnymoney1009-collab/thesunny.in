@@ -501,7 +501,7 @@ Note: the demo (`tview.thesunny.in`, thesunny-tview-php) runs the code in `/opt/
    - If `01-prov.sh` fails, the half-initialised datadir will not run the init again: stop tv-db, empty `/opt/thesunny/tv-db` (there are no tenants yet), fix the secret, then start it again.
 9. **Recreate PHP and reload nginx:**
    - `docker compose up -d --no-deps tv-php`, then `docker compose up -d --no-deps php` (its new `sso-tview.key` mount).
-   - `docker exec thesunny-web nginx -t`, then reload thesunny-web.
+   - `nginx.conf` is a single-file bind mount: a reload keeps the old file. Test the new file in a throwaway `nginx:1.27-alpine` container on the Mailcow network (`nginx -t`), then `docker compose up -d --no-deps --force-recreate web` (found on the 2026-12-27 deploy: reload alone gave 502 on receivables).
    - `docker exec thesunny-tv-php php /var/www/tview-root/seed.php` must exit 1 with "Refusing".
    - Repeat the demo checks of step 3.
 10. **Mailcow:** install the staged `thesunny-tv.conf`, run `nginx -t` in Mailcow's nginx, then reload. Public checks:
@@ -528,7 +528,7 @@ Rollback:
 - set `tview` back to `kind=demo`, `app_host` NULL;
 - stop tv-php and tv-db;
 - remove `thesunny-tv.conf` from Mailcow, run `nginx -t`, then reload;
-- restore `docker-compose.yml` (and `nginx.conf`) from the `.bak` copies, `nginx -t` and reload thesunny-web;
+- restore `docker-compose.yml` (and `nginx.conf`) from the `.bak` copies, then recreate thesunny-web (`docker compose up -d --no-deps --force-recreate web`; a reload keeps the old single-file mount);
 - then `docker compose up -d --no-deps php`, to drop the `sso-tview.key` mount;
 - restore `tools/*` from the `.bak-<date>-phase6` copies (otherwise the nightly backup fails the tv engine once tv-db is stopped);
 - restore `tview.old-phase6` to `/opt/thesunny/tview` if the demo is affected;

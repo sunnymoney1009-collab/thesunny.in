@@ -5,8 +5,11 @@ function routes(): array {
   $admin = [];
   foreach (admin_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, $fn);
   foreach (padmin_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = audited('padmin_guard', $action, $fn);
-  foreach (mkt_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, $fn);
-  foreach (mkt_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { require_admin(); return $fn(); };
+  foreach (mkt_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, function (...$a) use ($fn) { mkt_ws_use(0); return $fn(...$a); });
+  foreach (mkt_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { require_admin(); mkt_ws_use(0); return $fn(); };
+  foreach (mkt_open_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { mkt_ws_use(0); return $fn(); };
+  foreach (mkt_member_get_routes() as $path => $fn) $admin['GET ' . $path] = $fn;
+  foreach (mkt_member_post_routes() as $path => $fn) $admin['POST ' . $path] = $fn;
   return $admin + [
     'POST /api/captcha'  => fn() => captcha_new(),
     'POST /api/signup'   => fn() => signup($in()),
@@ -45,8 +48,9 @@ function routes(): array {
     'POST /api/pay/verify' => fn() => pay_verify($in()),
     'POST /api/pay/webhook'=> fn() => pay_webhook((string)file_get_contents('php://input'), (string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? '')),
     // marketing agent approval links: public, the token is the auth. GET only describes; POST acts.
-    'GET /api/mkt/act'  => fn() => act_describe((string)($_GET['t'] ?? '')),
+    'GET /api/mkt/act'  => function () { mkt_ws_use(0); return act_describe((string)($_GET['t'] ?? '')); },
     'POST /api/mkt/act' => function () use ($in) {
+      mkt_ws_use(0);
       $key = 'mkt-act:' . md5(client_ip());
       if (rate_count($key, 3600) >= 20) json_out(['ok' => false, 'state' => 'limited', 'message' => 'Too many tries. Please wait an hour.'], 429);
       rate_hit($key);

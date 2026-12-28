@@ -1,0 +1,147 @@
+<?php
+// Worker round-robin over workspaces, member job-kind guard, member weekly KB schedule (M2 Task 5). No network.
+require_once __DIR__ . '/../worker/lib/dispatch.php';
+
+function wws_app_db(array $rows): string {
+  $f = sys_get_temp_dir() . '/ts-app-' . bin2hex(random_bytes(6)) . '.sqlite';
+  $p = new PDO('sqlite:' . $f);
+  $p->exec("CREATE TABLE mkt_workspaces (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL, deleted_at INTEGER)");
+  $i = $p->prepare('INSERT INTO mkt_workspaces (id, user_id, name, status, created_at) VALUES (?,?,?,?,1)');
+  foreach ($rows as $id => $status) $i->execute([$id, $id, "w$id", $status]);
+  $p = null; putenv("TS_APP_DB=$f");
+  // workspace 0 must survive switching away and back, so it needs a file DB here (:memory: is dropped on switch)
+  $GLOBALS["WWS_OWNER_DB"] = $f . ".owner"; putenv("TS_MKT_DB=" . $GLOBALS["WWS_OWNER_DB"]); unset($GLOBALS["TS_MKT_PDO"]);
+  return $f;
+}
+function wws_fake(): ArrayObject {
+  $GLOBALS['MKT_LOG'] = [];
+  $calls = new ArrayObject();
+  $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use ($calls) { $calls[] = [$fn, mkt_ws_current()]; return ['changed' => 0, 'total' => 0, 'skipped' => 0]; };
+  return $calls;
+}
+function wws_done(string $f): void { unset($GLOBALS['MKT_DISPATCH_FAKE'], $GLOBALS['MKT_LOG']); putenv('TS_APP_DB'); unset($GLOBALS['TS_MKT_PDO']); putenv('TS_MKT_DB=:memory:'); foreach ([$f, $f . '.owner'] as $x) if (is_file($x)) unlink($x); mkt_ws_use(0); }
+
+function test_worker_round_runs_each_workspace_job_in_its_db() {
+  $f = wws_app_db([1 => 'active']);
+  $calls = wws_fake();
+  try {
+    job_add('mydata_pdf', ['file_id' => 5]);
+    mkt_ws_use(1); job_add('mydata_pdf', ['file_id' => 6]); mkt_ws_use(0);
+    assert_eq(2, mkt_worker_round());
+    assert_eq([['mydata_pdf', 0], ['mydata_pdf', 1]], $calls->getArrayCopy());
+    assert_eq(0, mkt_ws_current());
+    mkt_ws_use(1);
+    assert_eq('done', mkt_db()->query('SELECT status FROM jobs')->fetchColumn());
+  } finally { wws_done($f); }
+}
+
+function test_member_job_kind_guard() {
+  $f = wws_app_db([1 => 'active']);
+  $calls = wws_fake();
+  try {
+    mkt_ws_use(1); $id = job_add('make_brief', ['mail_id' => 1]); mkt_ws_use(0);
+    mkt_worker_round();
+    assert_eq(0, count($calls), 'dispatch never called');
+    mkt_ws_use(1);
+    $r = mkt_db()->query("SELECT status, error FROM jobs WHERE id = $id")->fetch();
+    assert_eq('failed', $r['status']);
+    assert_eq('not available for member workspaces yet', $r['error']);
+    assert_true(mkt_member_job_allowed(['kind' => 'kb_refresh']) && !mkt_member_job_allowed(['kind' => 'publish']));
+    mkt_ws_use(0);
+    assert_true(mkt_member_job_allowed(['kind' => 'publish']), 'ws0 always allowed');
+  } finally { wws_done($f); }
+}
+
+function test_worker_skips_suspended_and_deleted() {
+  $f = wws_app_db([1 => 'active', 2 => 'suspended', 3 => 'deleted', 4 => 'active']);
+  try { assert_eq([0, 1, 4], mkt_worker_workspaces()); } finally { wws_done($f); }
+}
+
+function test_member_weekly_kb_schedule() {
+  $f = wws_app_db([1 => 'active']);
+  $GLOBALS['TS_NOW'] = strtotime('2026-12-28 10:00:00 Asia/Kolkata');
+  try {
+    mkt_ws_use(1);
+    assert_true(!mkt_kb_schedule_member(), 'no verified site');
+    mkt_db()->exec("INSERT INTO websites (kind, origin, token, verified_at, created_at) VALUES ('primary','https://a.example','tok',1,1)");
+    assert_true(mkt_kb_schedule_member(), 'empty date queues');
+    assert_true(!mkt_kb_schedule_member(), 'same day not again');
+    $GLOBALS['TS_NOW'] += 6 * 86400;
+    assert_true(!mkt_kb_schedule_member(), '6 days not yet');
+    $GLOBALS['TS_NOW'] += 86400;
+    assert_true(mkt_kb_schedule_member(), '7 days queues');
+    assert_eq(2, (int)mkt_db()->query("SELECT COUNT(*) FROM jobs WHERE kind = 'kb_refresh'")->fetchColumn());
+    mkt_ws_use(0);
+    assert_true(!mkt_kb_schedule_member(), 'ws0 never');
+  } finally { wws_done($f); }
+}
+
+function test_broken_workspace_db_is_skipped() {
+  $f = wws_app_db([1 => 'active']);
+  $calls = wws_fake();
+  try {
+    job_add('mydata_pdf', ['file_id' => 5]);
+    mkdir(mkt_ws_dir(), 0700, true);
+    mkdir(mkt_ws_dir() . '/w1.sqlite');
+    assert_eq(1, mkt_worker_round());
+    assert_eq([['mydata_pdf', 0]], $calls->getArrayCopy());
+    assert_eq(0, mkt_ws_current());
+    assert_true(count(array_filter($GLOBALS['MKT_LOG'], fn($l) => str_contains($l, 'workspace 1'))) > 0, 'logged');
+  } finally { wws_done($f); }
+}
+
+// Final-review fixes (M2 wave): restart recovery per workspace, owner status alive during member jobs, T5 dispatch.
+function test_startup_recovery_covers_member_workspaces() {
+  $f = wws_app_db([1 => 'active', 2 => 'active']);
+  $GLOBALS['MKT_LOG'] = [];
+  try {
+    $o = job_add('mydata_pdf', ['file_id' => 1]); mkt_db()->exec("UPDATE jobs SET status = 'running' WHERE id = $o");
+    mkt_ws_use(1); $m = job_add('kb_refresh', []); mkt_db()->exec("UPDATE jobs SET status = 'running' WHERE id = $m");
+    mkt_ws_use(0);
+    if (!is_dir(mkt_ws_dir())) mkdir(mkt_ws_dir(), 0700, true); if (!is_dir(mkt_ws_dir() . '/w2.sqlite')) mkdir(mkt_ws_dir() . '/w2.sqlite'); // ws2 cannot open: logged, skipped
+    assert_eq(2, mkt_worker_recover_all());
+    assert_eq(0, mkt_ws_current());
+    $r = mkt_db()->query("SELECT status, tries, error FROM jobs WHERE id = $o")->fetch();
+    assert_eq(['queued', 1, 'worker restarted while the job was running'], [$r['status'], (int)$r['tries'], $r['error']]);
+    mkt_ws_use(1);
+    $r = mkt_db()->query("SELECT status, tries, error FROM jobs WHERE id = $m")->fetch();
+    assert_eq(['queued', 1, 'worker restarted while the job was running'], [$r['status'], (int)$r['tries'], $r['error']]);
+    mkt_ws_use(0);
+    assert_true(count(array_filter($GLOBALS['MKT_LOG'], fn($l) => str_contains($l, 'workspace 2'))) > 0, 'broken ws logged');
+  } finally { wws_done($f); }
+}
+
+function test_owner_status_alive_while_member_job_runs() {
+  $f = wws_app_db([1 => 'active']);
+  $GLOBALS['MKT_LOG'] = [];
+  $GLOBALS['TS_NOW'] = 1_800_000_000;
+  $seen = [];
+  $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use (&$seen) {
+    $GLOBALS['TS_NOW'] += 300; // a long crawl: the owner heartbeat alone would be stale (> MKT_WORKER_ALIVE_SECS)
+    $w = mkt_ws_current(); mkt_ws_use(0); $seen[] = mkt_worker_status()['worker']; mkt_ws_use($w);
+    return ['changed' => 0, 'total' => 0, 'skipped' => 0];
+  };
+  try {
+    mkt_setting_set('worker_heartbeat', (string)now());
+    mkt_ws_use(1); job_add('kb_refresh', []); mkt_ws_use(0);
+    assert_eq(1, mkt_worker_round());
+    assert_eq(1, count($seen));
+    assert_true($seen[0]['alive'], 'owner sees the worker alive');
+    assert_eq('member_job', $seen[0]['current']['kind']);
+    assert_eq('', (string)mkt_setting('worker_current', ''), 'marker cleared after the member job');
+    assert_eq(now(), (int)mkt_setting('worker_heartbeat', '0'), 'owner heartbeat beaten after the member job');
+  } finally { unset($GLOBALS['TS_NOW']); wws_done($f); }
+}
+
+function test_member_kb_refresh_dispatches_kb_refresh_ws_only() {
+  $f = wws_app_db([1 => 'active']);
+  $calls = wws_fake();
+  try {
+    mkt_ws_use(1); job_add('kb_refresh', []); mkt_ws_use(0);
+    assert_eq(1, mkt_worker_round());
+    assert_eq([['kb_refresh_ws', 1]], $calls->getArrayCopy());
+    foreach ($calls as [$fn, $w]) if ($w > 0) assert_true(!in_array($fn, ['kb_refresh', 'kb_from_app'], true), "$fn called for ws$w");
+    mkt_ws_use(1);
+    assert_eq('done', mkt_db()->query("SELECT status FROM jobs WHERE kind = 'kb_refresh'")->fetchColumn());
+  } finally { wws_done($f); }
+}

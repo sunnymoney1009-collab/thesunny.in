@@ -4,10 +4,10 @@ What runs where:
 - `thesunny-php` (image `thesunny-php:3`, adds ext-zip): dashboard API `/api/mkt/*`, approval page API `/api/mkt/act`.
   Mounts `secret/mkt.key` (AES key for API keys stored in Settings) and `mkt-media`.
 - `thesunny-mkt` (image `thesunny-mkt:1`, built from `/opt/thesunny/mkt-src` = repo copy of `worker/` + `site/fonts/`):
-  polls `marketing-agent@thesunny.in` over IMAP (dovecot-mailcow:993), runs the job queue, renders media, sends approval mail.
-  It never publishes to social media.
+  polls `marketing-agent@thesunny.in` over IMAP (dovecot-mailcow:993), runs the job queue, renders media, sends approval mail, and (Phase 2) publishes approved content to Instagram, Facebook and YouTube
+  through the `publish` job. Nothing is posted without an APPROVE of that exact version, and a post is never made twice.
 - `thesunny-web` serves `/mkt-media/` read-only (noindex, no listing, `music/` hidden).
-- Mailcow `thesunny.conf`: approval-link URLs are not access-logged; music upload allows 16 MB.
+- Mailcow `thesunny.conf`: approval-link URLs and the OAuth callback (`/api/mkt/oauth/`, the code is in the query string) are not access-logged; music upload allows 16 MB.
 
 Secrets (never in git): `secret/mkt-imap.env` (`MKT_IMAP_PASS=…`, root:82 440), `secret/mkt.key` (32 random bytes, root:82 440).
 The mailbox was created with the Mailcow API; `marketing-agent@thesunny.in` is also an OCI Email Delivery approved sender.
@@ -28,3 +28,74 @@ cp <x>/deploy/thesunny.conf /opt/mailcow-dockerized/data/conf/nginx/ && docker e
 Checks: `docker exec thesunny-mkt php /app/worker/tests/render_test.php` (all PASS); `docker logs thesunny-mkt`.
 Backup: root cron 02:30 also copies `data/marketing.sqlite` (VACUUM INTO) to `backups/marketing-YYYYMMDD.sqlite`, 14 kept.
 Owner command address(es): dashboard → Settings → Owner emails.
+
+## Phase 2 (publishing to Instagram, Facebook, YouTube) — operator notes
+
+Owner-facing setup (Meta App, Google OAuth, Settings → Connections) is in `deploy/mkt/PHASE2-SETUP.md`.
+
+### What changed in the stack
+- `thesunny-mkt` (service `mkt`) now has these mounts (see `deploy/docker-compose.yml`):
+  - `./api/lib:/app/api/lib:ro` (the worker shares the PHP libs: publish, connect, email);
+  - `./uploads:/var/www/uploads:ro` (My Data images/PDFs are stored privately there and read by the worker);
+  - `./data`, `./mkt-media` and `./secret/mkt.key:/var/www/secret/mkt.key:ro` as before.
+- `thesunny-php` mounts `./mkt-media:/var/www/mkt-media` and `./secret/mkt.key` (OAuth secrets and tokens are stored AES-encrypted with that key).
+- The worker image must be rebuilt: `worker/Dockerfile` now installs `poppler-utils` (PDF text for My Data). Rebuild with `docker compose build mkt`.
+
+### nginx (`deploy/nginx.conf`, container `thesunny-web`)
+- `/api/mkt/mydata-upload` allows 12 MB (`client_max_body_size 12m`).
+- `/api/mkt/oauth/` has `access_log off` (the OAuth code is in the query string).
+- Copy the file with `cp`, never `install` or `mv`: `./nginx.conf` is a single-file bind mount and keeps the old inode.
+  Then `docker exec thesunny-web nginx -t && docker restart thesunny-web`.
+
+### Mailcow (`deploy/thesunny.conf`)
+- `location ^~ /api/mkt/oauth/` with `access_log off`, and `location = /api/mkt/mydata-upload` with `client_max_body_size 12m` (music upload stays 16 MB).
+- `cp deploy/thesunny.conf /opt/mailcow-dockerized/data/conf/nginx/`, then `nginx -t` and `nginx -s reload` in the nginx-mailcow container (commands above).
+
+### Deploy order
+1. Take a rollback tarball first (`/root/thesunny-<date>-mkt2.tgz` of `/opt/thesunny` without large media, plus a copy of `data/marketing.sqlite`).
+2. Check the live DB has no campaign versions in `sent` state (awaiting approval):
+   `docker exec thesunny-php php -r '...'` or `sqlite3 data/marketing.sqlite "SELECT id,campaign_id FROM versions WHERE status='sent'"`.
+   An old pending version that the owner approves after the deploy WILL now post to the connected accounts. If any exist, warn the owner (or let them approve or reject first).
+3. Sync `api/` and `www/` (rsync contents, never replace the directory), sync `worker/` and `site/fonts/` into `mkt-src/`, copy compose, nginx.conf and `php/Dockerfile` with `cp`.
+4. Rebuild and restart the worker together with the `api/lib` sync, so the worker and the PHP side never run different versions of the shared libs:
+   `docker compose build php mkt && docker compose up -d php web mkt`.
+5. Apply the Mailcow conf change and reload.
+6. Connect Meta and Google (owner, per PHASE2-SETUP.md) BEFORE the first approve. A row for an unconnected platform is `skipped` with "Connect the account in Settings first", and can be retried after connecting.
+7. Never redeploy or restart the worker while any publication row is `posting`. Check first:
+   `sqlite3 data/marketing.sqlite "SELECT id,target FROM publications WHERE status='posting'"` must be empty. (`stop_grace_period` is 330 s; a row left in `posting` after a crash becomes `failed` with a "check before Retry" note and is never re-posted automatically.)
+
+### Rollback
+- Restore the code from the rollback tarball (`api/`, `www/`, `mkt-src/`, `docker-compose.yml`, `nginx.conf`, `php/Dockerfile`) with `cp`/rsync as above.
+- `docker compose build php mkt && docker compose up -d php web mkt`, then `docker restart thesunny-web` if nginx.conf changed. Restore the old `thesunny.conf` into Mailcow and reload it.
+- The SQLite schema changes are additive (new tables/columns), so the Phase 1 code runs on the new DB. If the DB itself must go back, stop `thesunny-mkt` and `thesunny-php`, restore `data/marketing.sqlite` from the tarball or `backups/marketing-YYYYMMDD.sqlite`, then start them.
+- Anything already posted to Instagram, Facebook or YouTube stays there; delete it by hand if needed. To stop all posting at once, Disconnect both platforms in Settings → Connections.
+
+### Checks
+- `docker exec thesunny-mkt php /app/worker/tests/render_test.php` (all PASS, including `test_media_fit_real_reel`).
+- `docker logs thesunny-mkt`; Settings → Connections shows Connected and the `social_import` jobs finish.
+
+## M1 (multi-user core) — operator notes
+- No new containers. Members get their own workspaces inside the existing `thesunny-php` and `thesunny-mkt`.
+- `/var/www/data/mkt/` (one `w<N>.sqlite` per workspace) is created on demand by `thesunny-php` (uid 82). Media goes to `mkt-media/w<N>/`, My Data to `data/mydata/w<N>/`. Workspace 0 (the owner) keeps its old paths.
+- The `/mkt-media/` rule now also hides `w<N>/music/` and dot files. The member page is `/marketing-agent/dashboard/`.
+- The `marketing-agent` project row is created hidden (`published = 0`). While it is unpublished, members cannot use the agent (403 "AI Marketing Agent is not available yet.") unless their email is in the app setting `mkt_beta_emails` (comma separated, case-insensitive). The owner sets it for test accounts via SQL, e.g. `sqlite3 data/app.sqlite "INSERT INTO settings (key,value) VALUES ('mkt_beta_emails','test1@example.com,test2@example.com') ON CONFLICT(key) DO UPDATE SET value=excluded.value"`, or via admin settings. Publishing the project at launch lifts the gate.
+- `worker/run.php` is baked into the `thesunny-mkt:1` image while `api/lib` is mounted live, so the worker MUST be rebuilt in the same step as the code sync (an old run.php with the new `api/lib` crash-loops on its next restart).
+- Nightly `deploy/tools/mkt-backup.sh` now also copies every `data/mkt/w<N>.sqlite` to `backups/marketing/marketing-w<N>-YYYYMMDD.sqlite` (14 days kept).
+
+### Deploy order (M1)
+1. Pre-checks: back up `data/app.sqlite`, `data/marketing.sqlite` (and `data/mkt/` once it exists). Then the Phase 2 checks: no campaign versions in `sent` state (`sqlite3 data/marketing.sqlite "SELECT id,campaign_id FROM versions WHERE status=sent"`) and no `posting` publications (`SELECT id,target FROM publications WHERE status=posting` must be empty).
+2. Sync `api/`, `www/`, `mkt-src/worker/` (and `site/fonts/` into `mkt-src/site/fonts/`), copy compose and `php/Dockerfile` with `cp`, and in the same step run `docker compose build php mkt && docker compose up -d php web mkt`.
+3. `cp` nginx.conf (never `mv`), then `docker exec thesunny-web nginx -t && docker restart thesunny-web`. Copy `thesunny.conf` into Mailcow, then `nginx -t` and `nginx -s reload` in the nginx-mailcow container.
+4. Post-checks: `docker logs thesunny-mkt` shows "worker start". Smoke-test the owner dashboard, one approval link page, the OAuth start redirect, and one `/mkt-media/<key>/` image.
+
+## M2 (brand, websites, My Data) — operator notes
+- No new containers. Members get the Brand, Websites and My Data tabs on `/marketing-agent/dashboard/` (`mkt.js?v=21.5`). Owner (workspace 0) prompts and knowledge base are unchanged.
+- The worker (`thesunny-mkt`) now serves jobs from every active member workspace, round-robin, in addition to workspace 0. Member workspaces may only run `kb_refresh` and `mydata_pdf`; mail, campaigns and publishing stay owner-only. To find member databases it reads `data/mkt/` (`TS_MKT_WS_DIR`, default `/var/www/data/mkt`). The mkt container already mounts `./data:/var/www/data` (see the compose `mkt` service), so no compose change or env variable is needed, but that mount must be writable and must not be removed.
+- Member uploads (My Data, up to 50 MB videos) use the new `location = /api/mkt/my/mydata-upload` with `client_max_body_size 52m` in `nginx.conf` and in Mailcow's `thesunny.conf`.
+- Websites must pass an ownership check (meta tag `thesunny-verify` or DNS TXT `thesunny-verify=<token>`) before the worker crawls them.
+
+### Deploy order (M2)
+1. Back up first: `data/app.sqlite`, `data/marketing.sqlite` and `data/mkt/` (all `w<N>.sqlite`). Re-run the M1/Phase 2 pre-checks (no `sent` versions, no `posting` publications).
+2. Sync `api/`, `www/`, `mkt-src/worker/`, copy compose and `php/Dockerfile` with `cp`, and in the same step run `docker compose build php mkt && docker compose up -d php web mkt` (the worker image bakes `run.php`; it must be rebuilt together with the `api/lib` sync).
+3. `cp` `nginx.conf` (never `mv`), then `docker exec thesunny-web nginx -t && docker restart thesunny-web`. Copy `thesunny.conf` into Mailcow, then `nginx -t` and `nginx -s reload` in the nginx-mailcow container, so the 52m `/api/mkt/my/mydata-upload` location is live in both.
+4. Post-checks: `docker logs thesunny-mkt` shows worker rounds without errors (no PHP fatals or crash loop), and `docker exec thesunny-mkt php /app/worker/tests/render_test.php` still passes for workspace 0. Smoke-test the owner dashboard, then a member account: save a brand, add and verify a website, upload a note, an image and a PDF.

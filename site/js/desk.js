@@ -69,10 +69,12 @@
       + (ro ? '<a class="btn btn-ghost" href="/plans.html">Upgrade →</a>' : '')
       + (note ? `<p class="form-note" data-open-note="${esc(p.slug)}">${esc(note)}</p>` : '');
   };
+  // marketing-agent opens its own dashboard page; other projects open their demo host
+  const openHref = p => p.open_url || 'https://' + p.host + '/';
   const cardAction = p => {
     const a = p.access || { state: 'none' };
     if (p.sso && ['trial', 'active', 'expired'].includes(a.state)) return ssoAction(p, a);
-    if (a.state === 'trial' || a.state === 'active') return `<a class="btn btn-primary" href="https://${esc(p.host)}/">Open →</a>`;
+    if (a.state === 'trial' || a.state === 'active') return `<a class="btn btn-primary" href="${esc(openHref(p))}">Open →</a>`;
     if (a.state === 'none' && a.can_activate) return `<button class="btn btn-primary" type="button" data-activate="${esc(p.slug)}">Start 90-day trial</button>`;
     if (a.state === 'revoked') return '<a class="btn btn-ghost" href="#tickets">Contact support</a>';
     return '<a class="btn btn-ghost" href="/plans.html">Upgrade →</a>';
@@ -84,7 +86,7 @@
     // SSO projects open the real app through /api/open (like "Open my app"), never the demo host
     const recentKey = p => p.sso
       ? `<button class="desk-key" type="button" data-open="${esc(p.slug)}"><span>${esc(p.title)}</span><small>${esc(p.app_host)}</small></button>`
-      : `<a class="desk-key" href="https://${esc(p.host)}/"><span>${esc(p.title)}</span><small>${esc(p.host)}</small></a>`;
+      : `<a class="desk-key" href="${esc(openHref(p))}"><span>${esc(p.title)}</span><small>${esc(p.host)}</small></a>`;
     $('#desk-recent').innerHTML = rec.length ? rec.map(recentKey).join('') : empty('Nothing opened yet.');
     const sel = $('#t-project');
     sel.innerHTML = '<option value="">General</option>' + me.projects.map(p => `<option value="${esc(p.slug)}">${esc(p.title)}</option>`).join('');

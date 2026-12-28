@@ -75,7 +75,9 @@ function ai_estimate(int $json, int $images, int $voices): float {
 }
 
 // Provider error text without API keys or their masked tails (sk-...****abcd, AIza..., ****1234), before it reaches logs, jobs or mail.
+// Also masks OAuth/API token shapes (Meta EAA..., Google ya29./1//, access_token=) as [redacted].
 function mkt_redact(string $s): string {
+  $s = (string)preg_replace(['/EAA[A-Za-z0-9]+/', '/ya29\.[\w-]+/', '~1//[\w-]+~', '/sk-[\w-]+/', '/AIza[\w-]+/', '/access_token=[^&\s]+/'], '[redacted]', $s);
   $s = (string)preg_replace('/(?<![A-Za-z0-9])(?:sk-|AIza|xai-)[A-Za-z0-9_\-*.]{3,}/', '[key hidden]', $s);
   $s = (string)preg_replace('/[A-Za-z0-9_\-]*\*{2,}[A-Za-z0-9_\-*]*/', '[key hidden]', $s);
   return $s;

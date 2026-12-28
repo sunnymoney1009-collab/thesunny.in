@@ -3,7 +3,7 @@
 
 function mkt_db(): PDO {
   if (!empty($GLOBALS['TS_MKT_PDO'])) return $GLOBALS['TS_MKT_PDO'];
-  $path = getenv('TS_MKT_DB') ?: '/var/www/data/marketing.sqlite';
+  $path = mkt_ws_db_path();
   $pdo = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
   $pdo->exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   if ($path !== ':memory:') $pdo->exec('PRAGMA journal_mode = WAL;');
@@ -36,12 +36,44 @@ CREATE TABLE IF NOT EXISTS ai_calls (id INTEGER PRIMARY KEY, campaign_id INTEGER
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, campaign_id INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS events_at ON events (at);
+CREATE TABLE IF NOT EXISTS publications (id INTEGER PRIMARY KEY, piece_id INTEGER NOT NULL, version_id INTEGER NOT NULL, campaign_id INTEGER NOT NULL, target TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued', tries INTEGER NOT NULL DEFAULT 0, container_id TEXT, remote_id TEXT, permalink TEXT, note TEXT, error TEXT,
+  created_at INTEGER, posted_at INTEGER, updated_at INTEGER, UNIQUE (piece_id, target));
+CREATE INDEX IF NOT EXISTS publications_campaign ON publications (campaign_id, status);
+CREATE TABLE IF NOT EXISTS social_posts (id INTEGER PRIMARY KEY, platform TEXT NOT NULL, remote_id TEXT NOT NULL, kind TEXT, caption TEXT, hashtags TEXT, permalink TEXT,
+  posted_at INTEGER, likes INTEGER, comments INTEGER, views INTEGER, score REAL DEFAULT 0, fetched_at INTEGER, UNIQUE (platform, remote_id));
+CREATE TABLE IF NOT EXISTS mydata_notes (id INTEGER PRIMARY KEY, title TEXT, body TEXT, valid_until INTEGER NULL, active INTEGER DEFAULT 1, created_at INTEGER, updated_at INTEGER);
+CREATE TABLE IF NOT EXISTS websites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  origin TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL DEFAULT 'primary' CHECK (kind IN ('primary','extra')),
+  sitemap_url TEXT NOT NULL DEFAULT '',
+  extra_urls_json TEXT NOT NULL DEFAULT '[]',
+  token TEXT NOT NULL,
+  verified_at INTEGER,
+  method TEXT,
+  checked_at INTEGER,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mydata_files (id INTEGER PRIMARY KEY, kind TEXT CHECK (kind IN ('image','pdf')), name TEXT, path TEXT, bytes INTEGER,
+  text_status TEXT DEFAULT 'none', created_at INTEGER);
+CREATE TABLE IF NOT EXISTS mydata_videos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT,
+  path TEXT,
+  bytes INTEGER,
+  created_at INTEGER
+);
 SQL);
   // Columns added after the first schema: guarded so existing DB files upgrade.
   foreach (['mails' => ['text' => "TEXT NOT NULL DEFAULT ''", 'reason' => "TEXT NOT NULL DEFAULT ''", 'version_id' => 'INTEGER'],
-            'kb_pages' => ['source' => "TEXT NOT NULL DEFAULT 'site'", 'images_json' => "TEXT NOT NULL DEFAULT '[]'"],
+            'kb_pages' => ['source' => "TEXT NOT NULL DEFAULT 'site'", 'images_json' => "TEXT NOT NULL DEFAULT '[]'", 'page_type' => "TEXT NOT NULL DEFAULT ''"],
+            'campaigns' => ['publish_summary_at' => 'INTEGER'],
             'versions' => ['summary' => "TEXT NOT NULL DEFAULT ''"],
-            'pieces' => ['hook' => "TEXT NOT NULL DEFAULT ''", 'created_at' => 'INTEGER NOT NULL DEFAULT 0']] as $table => $cols)
+            'mydata_notes' => ['category' => "TEXT NOT NULL DEFAULT 'business'"],
+            'mydata_files' => ['doc_type' => "TEXT NOT NULL DEFAULT ''"],
+            'pieces' => ['hook' => "TEXT NOT NULL DEFAULT ''", 'created_at' => 'INTEGER NOT NULL DEFAULT 0', 'flags_json' => "TEXT NOT NULL DEFAULT '[]'"]] as $table => $cols)
     foreach ($cols as $c => $def) mkt_add_column($db, $table, $c, $def);
   // FTS5 may be missing from some SQLite builds; the knowledge base then falls back to LIKE search.
   try { $db->exec('CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(url, title, text)'); } catch (PDOException $e) {}
@@ -65,12 +97,14 @@ function mkt_setting_set(string $k, string $v): void {
   mkt_db()->prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')->execute([$k, $v]);
 }
 
-// AES-256-GCM key = sha256 of the key file. Never cached, never logged.
+// AES-256-GCM key = sha256 of the key file (workspace 0); w > 0 derives its own key from it. Never cached, never logged.
 function mkt_key(): string {
   $f = getenv('TS_MKT_KEY') ?: '/var/www/secret/mkt.key';
   $raw = is_file($f) ? @file_get_contents($f) : false;
   if ($raw === false || $raw === '') throw new RuntimeException('marketing key file missing or empty');
-  return hash('sha256', $raw, true);
+  $key = hash('sha256', $raw, true);
+  $w = mkt_ws_current();
+  return $w === 0 ? $key : hash_hmac('sha256', 'mkt-ws-' . $w, $key, true);
 }
 function mkt_secret_set(string $k, string $plain): void {
   $key = mkt_key(); $iv = random_bytes(12); $tag = '';

@@ -75,6 +75,7 @@ function act_do(string $tok, string $note = '', string $ip = '', string $actor =
     $db->prepare('UPDATE versions SET status = ?, decided_at = ?, decision = ?, note = ? WHERE id = ?')
       ->execute([$vstatus, $t, $action, $note === '' ? null : $note, $r['vid']]);
     if ($action === 'approve') $db->prepare("UPDATE campaigns SET status = 'approved' WHERE id = ?")->execute([$r['cid']]);
+    if ($action === 'approve') pub_enqueue((int)$r['vid']);
     if ($action === 'reject') $db->prepare("UPDATE campaigns SET status = 'rejected' WHERE id = ?")->execute([$r['cid']]);
     if ($action === 'changes') job_add('revise', ['version_id' => (int)$r['vid'], 'note' => $note]);
     $db->exec('COMMIT');
@@ -87,7 +88,7 @@ function act_do(string $tok, string $note = '', string $ip = '', string $actor =
   }
   $tag = "{$r['name']} v{$r['n']}";
   [$subj, $text, $msg] = match ($action) {
-    'approve' => ["Approved: $tag", "Approved: $tag. Nothing is published in Phase 1; content is in the dashboard.", "Approved. Nothing is published in Phase 1; the content is in the dashboard."],
+    'approve' => ["Approved: $tag", "Approved: $tag. Posting to your connected accounts now; you will get a mail with the links.", "Approved. Posting now: you will get a mail with the links."],
     'changes' => ["Changes received: $tag", 'Changes received; a new version will follow.', 'Changes received. A new version will follow by mail.'],
     default => ["Rejected: $tag", 'Rejected.', 'Rejected. Thank you.'],
   };

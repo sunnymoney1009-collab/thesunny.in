@@ -85,7 +85,8 @@ const desc = h => h.match(/<meta name="description" content="([^"]*)"/)[1];
 const ldJson = h => JSON.parse(h.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
 test('unique titles and descriptions', () => { const seen = new Set(); for (const f of PUBLIC_PAGES) { const t = title(read(f)); assert.ok(!seen.has(t), t); seen.add(t); assert.ok(desc(read(f)).length >= 70 && desc(read(f)).length <= 160, f + ' ' + desc(read(f)).length); } });
 test('person job title updated', () => assert.equal(ldJson(read('index.html'))['@graph'].find(x => x['@type'] === 'Person').jobTitle, 'I.T. Professional | Infrastructure & Full-Stack Developer'));
-test('theme-color is navy', () => assert.match(read('index.html'), /<meta name="theme-color" content="#0B1B3F">/i));
+test('theme-color is walnut', () => assert.match(read('index.html'), /<meta name="theme-color" content="#3a2211">/i));
+test('home has the first-day desk pieces', () => { const h = read('index.html'); assert.equal((h.match(/class="dial"/g) || []).length, 4); for (const c of ['class="cork"', 'class="crt', 'class="envelope', 'class="id-badge"', 'class="hero-panel']) assert.ok(h.includes(c), c); assert.ok(h.includes('/fonts/playfair.woff2')); });
 test('projects page and sitemap are live (PHP), not static files', () => { assert.ok(!fs.existsSync(path.join(ROOT, 'site', 'projects.html'))); assert.ok(!fs.existsSync(path.join(ROOT, 'site', 'sitemap.xml'))); });
 test('page shell has every placeholder', () => { const s = fs.readFileSync(path.join(ROOT, 'api', 'tpl', 'shell.html'), 'utf8'); for (const k of ['TITLE', 'DESC', 'CANONICAL', 'URL', 'PAGE', 'HEAD_EXTRA', 'BODY']) assert.ok(s.includes('{{' + k + '}}'), k); });
 test('static sitemap list has blog and projects, no desk', () => { const s = fs.readFileSync(path.join(ROOT, 'api', 'tpl', 'sitemap-static.txt'), 'utf8'); for (const u of ['https://thesunny.in/', 'https://thesunny.in/blog/', 'https://thesunny.in/blog/welcome.html', 'https://thesunny.in/projects.html']) assert.ok(s.split('\n').includes(u), u); assert.ok(!s.includes('desk.html') && !s.includes('admin.html')); });
@@ -105,8 +106,8 @@ test('verify page has otp form and resend button', () => {
   const h = read('verify.html');
   assert.ok(h.includes('id="otp-form"') && h.includes('id="otp-resend"') && h.includes('pattern="[0-9]{6}"') && h.includes('autocomplete="one-time-code"'));
 });
-test('every page references ?v=18', () => {
-  for (const f of ALL_PAGES.filter(x => !/^google/.test(x))) { const h = read(f); assert.ok(h.includes('?v=18'), f); assert.doesNotMatch(h, /\?v=17/, f); }
+test('every page references ?v=21', () => {
+  for (const f of ALL_PAGES.filter(x => !/^google/.test(x))) { const h = read(f); assert.ok(h.includes('?v=21'), f); assert.doesNotMatch(h, /\?v=20/, f); }
 });
 test('main.js whatsapp button uses DOM methods only', () => {
   const js = read('js/main.js');
@@ -195,7 +196,7 @@ test('interpolation checker rejects unsafe and accepts safe snippets', () => {
 test('desk page has all sections and loads desk.js after account.js', () => {
   const h = read('desk.html');
   for (const id of ['welcome', 'software', 'recent', 'notifications', 'tickets', 'profile', 'sessions', 'help']) assert.ok(h.includes('id="' + id + '"'), id);
-  assert.ok(h.includes('/js/desk.js?v=18'));
+  assert.ok(h.includes('/js/desk.js?v=21'));
   assert.ok(h.indexOf('/js/account.js') < h.indexOf('/js/desk.js'));
   assert.ok(!read('index.html').includes('desk.js'));
 });
@@ -287,4 +288,43 @@ test('marketing-agent page is noindex and loads mkt.js', () => {
   assert.doesNotMatch(read('js/mkt.js'), /innerHTML/, 'no innerHTML with data');
   assert.doesNotMatch(read('js/mkt.js'), /Social accounts|Analytics/);
   assert.match(h, /href="\/admin\.html"/);
+});
+
+test('marketing-agent page loads mkt.js v21.5 with connections, My Data and posting status', () => {
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
+  const js = read('js/mkt.js');
+  for (const s of ['oauth/meta/start', 'oauth/google/start', 'mydata-upload', 'pub-retry', 'pub-cancel', 'Check this', 'My Data', 'Posted this month', 'Copy caption'])
+    assert.ok(js.includes(s), s);
+  assert.doesNotMatch(js, /Nothing is published in Phase 1/);
+  assert.doesNotMatch(js, /innerHTML/);
+});
+
+test('dial labels name the skill', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'site', 'index.html'), 'utf8');
+  assert.ok(!/aria-label="\d+%"/.test(html));
+  assert.match(html, /role="img" aria-label="[^"]+: \d+%"/);
+});
+test('CRT steps keep list semantics', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'site', 'index.html'), 'utf8');
+  assert.match(html, /<ol class="steps" role="list">/);
+});
+
+test('member marketing dashboard page', () => {
+  const h = read('marketing-agent/dashboard/index.html');
+  assert.match(h, /<meta name="robots" content="noindex, nofollow">/);
+  assert.match(h, /data-mode="member"/);
+  assert.match(h, /\/js\/mkt\.js\?v=21\.5"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
+  const js = read('js/mkt.js');
+  for (const s of ["'/api/mkt/my/'", "'onboard'", "'workspaces'", 'Not verified yet', 'Software & IT']) assert.ok(js.includes(s), s);
+  assert.doesNotMatch(js, /innerHTML/);
+  assert.ok(read('js/desk.js').includes('open_url'));
+});
+
+test('member dashboard M2 tabs', () => {
+  const js = read('js/mkt.js');
+  for (const s of ["'brand'", "'websites'", "'website-verify'", "'kb-refresh'", "'mydata-upload'", 'thesunny-verify', '.docx', "type: 'color'", "'mydata-file'"]) assert.ok(js.includes(s), s);
+  assert.doesNotMatch(js, /innerHTML/);
+  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
 });

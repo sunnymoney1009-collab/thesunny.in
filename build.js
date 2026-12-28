@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const md = require('./tools/md.js');
 const OUT = path.join(__dirname, 'site');
-const V = '18';
+const V = '21';
 // GA4 Measurement ID (e.g. 'G-XXXXXXXXXX'). Empty = analytics off. Loads only after the visitor accepts cookies.
 const GA_ID = 'G-162KZDJS7N';
 // Google Tag Manager container (GA4 tags are configured inside GTM). Loads only after consent.
@@ -36,12 +36,13 @@ ${page === SHELL ? '{{CANONICAL}}' : page === '404' ? '<meta name="robots" conte
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${desc}">
 <meta name="twitter:image" content="https://thesunny.in/img/og-sunny.jpg">
-<meta name="theme-color" content="#0B1B3F">
+<meta name="theme-color" content="#3a2211">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/playfair.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/js/theme.js?v=${V}"></script>
 <link rel="stylesheet" href="/css/style.css?v=${V}">
 ${extra}</head>
@@ -120,9 +121,10 @@ const steps = [['Listen', 'Understand the problem, the people, the budget'], ['P
 
 const card = ([ic, t, d, li]) => `<article class="card-3d reveal"><span class="card-icon" aria-hidden="true">${ic}</span>
   <h3>${t}</h3><p>${d}</p>${checks(li)}</article>`;
-const stat = ([t, v, s]) => `<div class="card-3d stat reveal"><b>${v}%</b><h3>${t}</h3><div class="meter" aria-hidden="true"><i style="--v:${v}%"></i></div><small>${s}</small></div>`;
+const stat = ([t, v, s]) => `<div class="stat tile reveal"><div class="dial" style="--v:${v}" role="img" aria-label="${t}: ${v}%"><span class="needle"></span><span class="hub"></span><span class="val">${v}%</span></div><h3>${t}</h3><small>${s}</small></div>`;
 const skills = `<ul class="tag-row skills reveal">${keycaps.map(([t, s]) => `<li class="chip">${t}<small>${s}</small></li>`).join('')}</ul>`;
-const cta = `<section class="section"><div class="wrap"><div class="glass band reveal">
+const cta = `<section class="section"><div class="wrap"><div class="envelope reveal">
+  <span class="post-stamp" aria-hidden="true"><i>SUNNY<br>KUMAR<br>₹5</i></span><span class="seal" aria-hidden="true">SK</span>
   <div><span class="eyebrow">Let&rsquo;s talk</span><h2>Have a server, mail or app problem?</h2>
   <p>Tell me what is slowing your business down. I usually reply within one working day.</p></div>
   <div class="btn-row"><a class="btn btn-primary" href="/contact.html">Write me a letter &rarr;</a><a class="btn btn-ghost" href="/projects.html">Explore my software</a></div>
@@ -136,7 +138,7 @@ const ld = `<script type="application/ld+json">${JSON.stringify({ '@context': 'h
 const pages = {};
 pages.index = head('Sunny Kumar — I.T. Professional | Servers, Cloud, Mail & Web Apps', 'Sunny Kumar is an I.T. professional in India: servers, cloud hosting, business email, Tally integration and custom web apps.', 'index', ld) + `
 <section class="hero"><div class="wrap hero-grid">
- <div>
+ <div class="hero-panel">
   <span class="eyebrow">Hello, namaste</span>
   <h1>I&rsquo;m <em>Sunny Kumar</em></h1>
   <p class="role">${OWNER}</p>
@@ -144,7 +146,7 @@ pages.index = head('Sunny Kumar — I.T. Professional | Servers, Cloud, Mail & W
   <div class="btn-row"><a class="btn btn-cta" href="/projects.html">${CTA_TEXT}</a><a class="btn btn-ghost" href="/contact.html">Contact me</a></div>
   <p class="avail">Available for new projects &amp; IT support</p>
  </div>
- <figure class="glass hero-photo"><picture><source srcset="/img/sunny-kumar-sm.webp 360w, /img/sunny-kumar.webp 800w" sizes="(max-width:900px) 88vw, 460px" type="image/webp"><img src="/img/sunny-kumar.jpg" srcset="/img/sunny-kumar-sm.jpg 360w, /img/sunny-kumar.jpg 800w" sizes="(max-width:900px) 88vw, 460px" width="800" height="904" alt="Sunny Kumar, I.T. Professional, smiling in a navy blazer" fetchpriority="high"></picture>
+ <figure class="hero-photo frame"><span class="id-badge" aria-hidden="true"><b>SUNNY KUMAR</b>IT / SYSTEMS<i class="bar"></i></span><picture><source srcset="/img/sunny-kumar-sm.webp 360w, /img/sunny-kumar.webp 800w" sizes="(max-width:900px) 88vw, 460px" type="image/webp"><img src="/img/sunny-kumar.jpg" srcset="/img/sunny-kumar-sm.jpg 360w, /img/sunny-kumar.jpg 800w" sizes="(max-width:900px) 88vw, 460px" width="800" height="904" alt="Sunny Kumar, I.T. Professional, smiling in a navy blazer" fetchpriority="high"></picture>
   <figcaption><b>Sunny Kumar</b><span>IT / Systems</span></figcaption></figure>
 </div></section>
 
@@ -156,7 +158,7 @@ pages.index = head('Sunny Kumar — I.T. Professional | Servers, Cloud, Mail & W
 
 <section class="section"><div class="wrap">
  ${sectionHead('What I Do', 'Services', 'From a single mailbox to a full company IT setup &mdash; pick what you need.')}
- <div class="grid-3">${services.map(card).join('')}</div>
+ <div class="cork"><div class="grid-3">${services.map(card).join('')}</div></div>
  <p class="btn-row center"><a class="btn btn-ghost" href="/services.html">All six services &rarr;</a></p>
 </div></section>
 
@@ -168,7 +170,10 @@ pages.index = head('Sunny Kumar — I.T. Professional | Servers, Cloud, Mail & W
 
 <section class="section"><div class="wrap">
  ${sectionHead('How I Work', 'Four simple steps', 'Status: ready &mdash; I reply within 1 working day.')}
- <ol class="grid-4 steps">${steps.map(([t, d], i) => `<li class="card reveal"><span class="step-n">${i + 1}</span><h3>${t}</h3><p>${d}</p></li>`).join('')}</ol>
+ <div class="crt reveal"><div class="screen"><p>sunny@desk:~$ ./start-project --client you</p>
+  <ol class="steps" role="list">${steps.map(([t, d], i) => `<li>[${i + 1}/4] ${t.toUpperCase()} &mdash; ${d}</li>`).join('')}</ol>
+  <p>Status: READY &mdash; reply within 1 working day<span class="cursor" aria-hidden="true"></span></p></div>
+  <div class="knobs" aria-hidden="true"><span class="power"></span><span class="knob"></span><span class="knob"></span></div></div>
 </div></section>
 ${cta}` + foot;
 
@@ -217,7 +222,7 @@ ${cta}` + foot;
 pages.services = head('Services — Sunny Kumar | IT Infrastructure, Email, Cloud & Web Apps', 'Services by Sunny Kumar: server management, business email hosting, cloud & DNS, web/app development, Tally integration, backups and VPN.', 'services') + `
 ${pageHero('Services', 'Everything your business IT needs', 'From a single mailbox to a full company IT setup &mdash; pick what you need.')}
 <section class="section section-tight"><div class="wrap">
- <div class="grid-3">${services.map(card).join('')}</div>
+ <div class="cork"><div class="grid-3">${services.map(card).join('')}</div></div>
 </div></section>
 <section class="section"><div class="wrap">
  ${sectionHead('Ways To Work Together', 'Pick how we work')}
@@ -373,9 +378,18 @@ pages['marketing-agent/index'] = head('Marketing agent — thesunny.in', 'Owner 
   <div class="glass panel admin-panel" id="mkt-panel"></div>
  </div>
  <p id="mkt-login" class="glass panel" hidden>Please <a href="/admin.html">log in to the owner admin</a> first, then open this page again.</p>
- <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.1" defer></script>\n<script src="/js/account.js');
+ <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.5" defer></script>\n<script src="/js/account.js');
 // media URLs are capability URLs: no analytics and no referrer
 pages['marketing-agent/index'] = pages['marketing-agent/index'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
+pages['marketing-agent/dashboard/index'] = head('AI Marketing Agent — thesunny.in', 'Your AI marketing dashboard.', 'marketing-agent/dashboard/index', '<meta name="robots" content="noindex, nofollow">\n') + acct('Marketing agent', 'AI Marketing Agent', `
+ <div id="mkt-app" data-mode="member" hidden>
+  <div class="admin-tabs" id="mkt-tabs"></div>
+  <p id="mkt-flash" class="letter-status" role="status" aria-live="polite" hidden></p>
+  <div class="glass panel admin-panel" id="mkt-panel"></div>
+ </div>
+ <p id="mkt-login" class="glass panel" hidden>Please <a href="/login.html">log in</a> first, then open this page again.</p>
+ <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.5" defer></script>\n<script src="/js/account.js');
+pages['marketing-agent/dashboard/index'] = pages['marketing-agent/dashboard/index'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
 const legal = (h1, intro, body) => `${pageHero(h1, intro)}
 <section class="section section-tight"><div class="wrap"><article class="glass panel prose legal"><p><small>Last updated: 20 December 2026 (accounts, plans &amp; online payment added)</small></p>${body}</article></div></section>`;
 pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `
@@ -448,7 +462,7 @@ ${p.html}
  <p><a class="btn btn-ghost" href="/blog/">&larr; Back to all posts</a></p>
 </div></section>` + foot;
 fs.mkdirSync(path.join(OUT, 'blog'), { recursive: true });
-fs.mkdirSync(path.join(OUT, 'marketing-agent'), { recursive: true });
+fs.mkdirSync(path.join(OUT, 'marketing-agent', 'dashboard'), { recursive: true });
 
 for (const [name, html] of Object.entries(pages)) fs.writeFileSync(path.join(OUT, name + '.html'), html);
 fs.writeFileSync(path.join(OUT, 'img', 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E6BFF"/><stop offset="1" stop-color="#7C5CFF"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="#0B1B3F"/><text x="32" y="42" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="26" fill="url(#g)">SK</text></svg>`);

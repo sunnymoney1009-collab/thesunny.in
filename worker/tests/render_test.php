@@ -10,9 +10,11 @@ set_error_handler(function ($no, $msg, $file, $line) {
 $lib = getenv('MKT_API_LIB') ?: __DIR__ . '/../../api/lib';
 foreach (glob("$lib/*.php") as $f) require_once $f;
 require_once __DIR__ . '/../lib/render.php';
+require_once __DIR__ . '/../lib/media_fit.php';
 
 $ROOT = sys_get_temp_dir() . '/mkt-render-test-' . bin2hex(random_bytes(4));
 mkdir("$ROOT/media", 0700, true); mkdir("$ROOT/out", 0700, true); mkdir("$ROOT/up", 0700, true);
+mkt_ws_use(0);
 putenv("TS_MKT_DB=$ROOT/marketing.sqlite"); putenv("TS_MKT_MEDIA=$ROOT/media"); putenv("TS_UPLOADS=$ROOT/up");
 register_shutdown_function(fn() => getenv('KEEP') ? print("kept $ROOT\n") : mkt_rmdir($ROOT));
 
@@ -139,6 +141,24 @@ function test_reel_15s() {
 function test_reel_15s_with_music() {
   [$mp4] = t_reel(true, 'en');
   t_check_reel(t_probe($mp4));
+}
+
+function test_media_fit_real_reel() {
+  [$mp4] = t_reel(false, 'en');
+  $rel = substr($mp4, strlen(getenv('TS_MKT_MEDIA')) + 1);
+  t_ok(media_fit('ig_reel', $rel) === $rel, 'Phase 1 reel should already meet the ig_reel spec');
+}
+
+function test_media_fit_real_wide_to_reel() {
+  $dir = getenv('TS_MKT_MEDIA') . '/fit'; @mkdir($dir, 0700, true);
+  [$code, , $err] = mkt_run([getenv('MKT_FFMPEG') ?: 'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1920x1080:rate=25:duration=4',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', "$dir/wide.mp4"], 120);
+  t_ok($code === 0, "ffmpeg testsrc failed: $err");
+  $out = media_fit('ig_reel', 'fit/wide.mp4');
+  t_ok($out === 'fit/wide.ig_reel.mp4', "unexpected output $out");
+  $p = t_probe("$dir/wide.ig_reel.mp4");
+  $v = array_values(array_filter($p['streams'], fn($s) => $s['codec_type'] === 'video'))[0];
+  t_ok((int)$v['width'] === 1080 && (int)$v['height'] === 1920, "got {$v['width']}x{$v['height']}, want 1080x1920");
 }
 
 $only = $argv[1] ?? null; $pass = 0; $fail = 0;

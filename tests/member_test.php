@@ -34,3 +34,9 @@ function test_me_hides_draft_saas_without_host() {
   assert_true(!in_array('draft-x', $slugs, true), 'draft listed');
   assert_eq(5, count($slugs));
 }
+function test_me_has_open_url_for_marketing_agent() {
+  db()->exec("UPDATE projects SET published = 1 WHERE slug = 'marketing-agent'");
+  $u = mkt_test_member('a@x.in'); $m = me();
+  $p = array_values(array_filter($m['projects'], fn($p) => $p['slug'] === 'marketing-agent'))[0];
+  assert_eq('/marketing-agent/dashboard/', $p['open_url']);
+}

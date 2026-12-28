@@ -48,7 +48,7 @@ function test_act_approve_once_then_used() {
   assert_eq('approved', mkt_db()->query("SELECT status FROM campaigns WHERE id = $cid")->fetchColumn());
   assert_eq(0, (int)mkt_db()->query('SELECT COUNT(*) FROM act_tokens WHERE used_at IS NULL')->fetchColumn());
   assert_eq(1, count($GLOBALS['TS_MAIL_FAKE']));
-  assert_true(str_contains($GLOBALS['TS_MAIL_FAKE'][0][2], 'Nothing is published in Phase 1'));
+  assert_true(str_contains($GLOBALS['TS_MAIL_FAKE'][0][2], 'Posting to your connected accounts now'));
   $r2 = act_post($t['approve']);
   assert_eq(false, $r2['ok']); assert_eq('used', $r2['state']);
   assert_eq('used', act_get($t['reject'])['state']);
