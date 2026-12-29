@@ -12,11 +12,21 @@ function mkt_trial_plan(): array {
           'mkt_credits_month' => 100, 'mkt_max_brands' => 1, 'mkt_max_websites' => 1, 'mkt_max_social' => 1, 'mkt_video_month' => 2, 'mkt_storage_mb' => 500, 'mkt_yt_per_day' => 0, 'mkt_analytics' => 0];
 }
 
-// The user's paid marketing plan while it runs, else the Free/trial plan.
+// The user's paid marketing plan: the 'marketing-agent' subscription row is the source of truth (admin extend and revoke
+// write it). While it is active and unexpired, its plan_id, else users.plan_id, gives the plan (non-trial, includes
+// marketing-agent). Anything else is the Free/trial plan.
 function mkt_user_plan(int $uid): array {
-  $st = db()->prepare('SELECT p.* FROM users u JOIN plans p ON p.id = u.plan_id WHERE u.id = ? AND u.plan_ends > ? AND p.is_trial_plan = 0');
-  $st->execute([$uid, now()]); $p = $st->fetch();
-  if ($p && in_array('marketing-agent', json_decode((string)$p['projects_json'], true) ?: [], true)) return ['plan' => $p, 'paid' => true];
+  $st = db()->prepare("SELECT status, ends, plan_id FROM subscriptions WHERE user_id = ? AND project_slug = 'marketing-agent'");
+  $st->execute([$uid]); $sub = $st->fetch();
+  if ($sub && $sub['status'] === 'active' && (int)$sub['ends'] > now()) {
+    $u = db()->prepare('SELECT plan_id FROM users WHERE id = ?'); $u->execute([$uid]);
+    $pl = db()->prepare('SELECT * FROM plans WHERE id = ? AND is_trial_plan = 0');
+    foreach ([$sub['plan_id'], $u->fetchColumn()] as $pid) {
+      if ($pid === null || $pid === false) continue;
+      $pl->execute([(int)$pid]); $p = $pl->fetch();
+      if ($p && in_array('marketing-agent', json_decode((string)$p['projects_json'], true) ?: [], true)) return ['plan' => $p, 'paid' => true];
+    }
+  }
   return ['plan' => mkt_trial_plan(), 'paid' => false];
 }
 

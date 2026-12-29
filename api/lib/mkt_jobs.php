@@ -37,7 +37,7 @@ function job_fail(int $id, string $err): void {
     return;
   }
   $db->prepare("UPDATE jobs SET status = 'failed', tries = ?, error = ?, updated_at = ? WHERE id = ?")->execute([$tries, $err, $t, $id]);
-  if ($j['kind'] !== 'notify_fail') job_add('notify_fail', ['job_id' => $id, 'err' => $err]);
+  if ($j['kind'] !== 'notify_fail' && mkt_ws_current() === 0) job_add('notify_fail', ['job_id' => $id, 'err' => $err]);
 }
 
 // Stops a job as failed at once, without retries or a failure mail (budget stop); the dashboard Retry starts it again.

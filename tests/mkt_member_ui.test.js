@@ -167,3 +167,144 @@ test('Overview credits tile shows the negative number and Buy credits note', asy
   const o = await run(false, { overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: false, credits: -5 } });
   assert.match(o.overview.text, /-5/); assert.match(o.overview.text, /Buy credits to continue./);
 });
+
+// ---------- M4: Campaigns tab ----------
+const REQS = [
+  { id: 1, subject: 'Diwali <b>offer</b>', received: 1798761600, source: 'dashboard', campaign_id: null, state: 'working', message: '' },
+  { id: 2, subject: 'Big sale', received: 1798761500, source: 'mail', campaign_id: null, state: 'failed', message: 'Out of credits. Buy credits to continue.', job_id: 41, out_of_credits: true },
+  { id: 3, subject: 'Reel idea', received: 1798761400, source: 'mail', campaign_id: null, state: 'failed', message: 'The image service timed out.', job_id: 42, out_of_credits: false },
+  { id: 4, subject: '<img src=x onerror=alert(1)>', received: 1798761300, source: 'mail', campaign_id: null, state: 'refused', message: 'We could not confirm the sender of this mail.' },
+  { id: 5, subject: 'Done one', received: 1798761200, source: 'dashboard', campaign_id: 9, state: 'done', message: '' }];
+const CAMP = () => ({ ok: true, campaign: { id: 9, name: 'Diwali', status: 'pending', language: 'en', platforms: 'instagram', objective: 'Sell', publish_status: null, current_version: 1 },
+  versions: [{ id: 77, n: 1, status: 'sent', editable: true, summary: 'S', note: '', sources: [], sent_at: 1798761600, decided_at: null,
+    pieces: [{ id: 3, index: 1, format: 'ig_image', platform: 'instagram', caption: 'Cap', hashtags: '#a', flags: [], media: {}, pub_rows: [], slot_at: null }] }], stopped: [] });
+
+// session: a recording fake so tests can click and inspect POSTs
+const session = async (over = {}, readOnly = false) => {
+  const posts = [];
+  const gate = over.__gate; delete over.__gate;
+  const hash = over.__hash || ''; delete over.__hash;
+  const els = {};
+  for (const id of ['mkt-app', 'mkt-panel', 'mkt-tabs', 'mkt-flash', 'mkt-login']) els[id] = new El('div');
+  els['mkt-app'].dataset.mode = 'member';
+  const document = { getElementById: id => els[id] || null, createElement: t => new El(t), body: new El('body') };
+  const canned = { '/api/me': { ok: true, csrf: 'tok' }, workspaces: { ok: true, workspaces: [{ id: 1, name: 'Acme' }] },
+    overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: readOnly, credits: 150 },
+    campaigns: { ok: true, campaigns: [{ id: 9, name: 'Diwali', status: 'pending', current_version: 1, version_status: 'sent', pieces: 3, created_at: 1798761600, publish_status: null }], requests: REQS },
+    campaign: CAMP(), credits: CREDITS(), 'campaign-new': { ok: true, mail_id: 5 }, decide: { ok: true, message: 'Approved.' }, 'job-retry': { ok: true } };
+  Object.assign(canned, over);
+  const fetch = async (url, opt) => {
+    const p = String(url).split('?')[0];
+    const key = p === '/api/me' ? p : p.replace('/api/mkt/my/', '');
+    if (opt && opt.method === 'POST') { posts.push({ url: p, body: JSON.parse(opt.body) }); if (gate && key === 'campaign-new') await gate; }
+    return { status: 200, json: async () => canned[key] || { ok: false, msg: 'unexpected ' + key } };
+  };
+  const ctx = { document, fetch, navigator: {}, window: { isSecureContext: false }, location: { reload() {}, replace() {}, hash }, history: {}, confirm: () => true,
+    FormData: class {}, setTimeout, clearTimeout, console, URL, encodeURIComponent };
+  vm.createContext(ctx); vm.runInContext(SRC, ctx);
+  const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  await tick();
+  const all = () => { const a = []; els['mkt-panel'].walk(n => a.push(n)); return a; };
+  const open = async key => { els['mkt-tabs'].children.find(b => b.attrs['data-tab'] === key).listeners.click[0](); await tick(); };
+  const btn = label => all().find(n => n.tagName === 'BUTTON' && n.textContent === label);
+  const click = async label => { btn(label).listeners.click[0](); await tick(); };
+  return { els, posts, all, open, btn, click, tick, text: () => els['mkt-panel'].textContent, flash: () => els['mkt-flash'].textContent };
+};
+
+test('member campaigns tab posts a new campaign once', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const s = await session({ __gate: gate });
+  assert.deepEqual(Object.keys(s.els['mkt-tabs'].children.reduce((a, b) => (a[b.attrs['data-tab']] = 1, a), {})).slice(0, 2), ['overview', 'campaigns']);
+  await s.open('campaigns');
+  const ta = s.all().find(n => n.tagName === 'TEXTAREA');
+  assert.equal(ta.maxLength ?? ta.attrs.maxLength, 4000);
+  assert.match(ta.placeholder ?? ta.attrs.placeholder, /^What should the campaign be about\? For example: 3 Instagram posts and 1 reel for our Diwali offer, in Hindi and English\.$/);
+  ta.value = 'Three posts for our Diwali offer please';
+  const b = s.btn('Start campaign');
+  b.listeners.click[0](); b.listeners.click[0]();
+  await s.tick();
+  assert.ok(b.disabled, 'disabled while waiting');
+  assert.equal(s.posts.length, 1);
+  release(); await s.tick();
+  assert.equal(s.posts.length, 1);
+  assert.equal(s.posts[0].url, '/api/mkt/my/campaign-new');
+  assert.deepEqual(s.posts[0].body, { text: 'Three posts for our Diwali offer please' });
+  assert.equal(s.flash(), 'Started. You will get the approval mail in a few minutes.');
+});
+
+test('member campaigns tab shows requests with state labels and the campaign list', async () => {
+  const s = await session(); await s.open('campaigns');
+  const t = s.text();
+  for (const l of ['Your requests', 'Being made', 'Ready', 'Stopped', 'Not accepted', 'Diwali']) assert.ok(t.includes(l), l);
+  assert.doesNotMatch(t, /null|undefined|\[object/);
+});
+
+test('member request out of credits shows Buy credits', async () => {
+  const s = await session(); await s.open('campaigns');
+  const bs = s.all().filter(n => n.tagName === 'BUTTON' && n.textContent === 'Buy credits');
+  assert.equal(bs.length, 1);
+  bs[0].listeners.click[0](); await s.tick();
+  assert.match(s.text(), /Monthly credits/);
+});
+
+test('member failed request shows Retry', async () => {
+  const s = await session(); await s.open('campaigns');
+  const rs = s.all().filter(n => n.tagName === 'BUTTON' && n.textContent === 'Retry');
+  assert.equal(rs.length, 2);
+  rs[1].listeners.click[0](); await s.tick();
+  assert.deepEqual(s.posts.filter(p => p.url.endsWith('job-retry')).map(p => p.body), [{ id: 42 }]);
+});
+
+test('member refused request shows reason; subject is text, not HTML', async () => {
+  const s = await session(); await s.open('campaigns');
+  assert.match(s.text(), /We could not confirm the sender of this mail\./);
+  assert.ok(s.text().includes('<img src=x onerror=alert(1)>'));
+  assert.ok(!s.all().some(n => n.tagName === 'IMG'));
+});
+
+test('member campaign view hides owner controls', async () => {
+  const s = await session(); await s.open('campaigns');
+  await s.click('Open');
+  const t = s.text();
+  assert.match(t, /Diwali \(#9\)/);
+  assert.doesNotMatch(t, /AI spend/);
+  assert.ok(!s.btn('Save') && !s.all().some(n => n.tagName === 'BUTTON' && /Regenerate/.test(n.textContent)), 'no piece edit controls');
+  assert.ok(!s.all().some(n => n.tagName === 'TEXTAREA'), 'no caption editor');
+  assert.ok(s.all().some(n => n.tagName === 'A' && n.attrs.href === '/api/mkt/my/pack?version=77'));
+  await s.click('Approve…');
+  assert.deepEqual(s.posts.map(p => [p.url, p.body.version_id, p.body.action]), [['/api/mkt/my/decide', 77, 'approve']]);
+});
+
+test('member campaign view lists stopped jobs with Retry / Buy credits', async () => {
+  const c = CAMP(); c.stopped = [{ job_id: 50, kind: 'render_piece', error: 'Out of credits', out_of_credits: true }, { job_id: 51, kind: 'render_piece', error: 'Timed out', out_of_credits: false }];
+  const s = await session({ campaign: c }); await s.open('campaigns'); await s.click('Open');
+  assert.match(s.text(), /Timed out/);
+  assert.ok(s.btn('Buy credits')); s.all().filter(n => n.tagName === 'BUTTON' && n.textContent === 'Retry')[1].listeners.click[0](); await s.tick();
+  assert.deepEqual(s.posts.map(p => p.body), [{ id: 51 }]);
+});
+
+test('member read-only disables new campaign', async () => {
+  const s = await session({}, true); await s.open('campaigns');
+  assert.ok(s.btn('Start campaign').disabled);
+  assert.ok(s.all().find(n => n.tagName === 'TEXTAREA').disabled);
+  assert.match(s.text(), /read-only/);
+});
+
+test('Overview credits tile shows the number, never Coming soon', async () => {
+  const s = await session(); assert.doesNotMatch(s.text(), /Coming soon/); assert.match(s.text(), /150/);
+});
+
+test('member request in clarify state shows Needs a detail and the message', async () => {
+  const msg = 'The agent needs one more detail; we mailed you the question. Start a new campaign with that detail added.';
+  const reqs = REQS.concat([{ id: 6, subject: 'Vague', received: 1798761100, source: 'mail', campaign_id: null, state: 'clarify', message: msg }]);
+  const s = await session({ campaigns: { ok: true, campaigns: [], requests: reqs } }); await s.open('campaigns');
+  const t = s.text();
+  assert.ok(t.includes('Needs a detail') && t.includes(msg));
+});
+
+test('member dashboard opens the tab named by the URL hash, else overview', async () => {
+  for (const [hash, want] of [['#campaigns', 'Your requests'], ['#credits', 'Monthly grant'], ['#nonsense', 'Pending approval'], ['', 'Pending approval']]) {
+    const s = await session({ __hash: hash });
+    assert.ok(s.text().includes(want), hash + ' -> ' + want);
+  }
+});

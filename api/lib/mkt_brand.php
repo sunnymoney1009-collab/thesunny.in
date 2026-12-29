@@ -56,7 +56,9 @@ function mkt_brand_saved(): array {
 
 function mkt_brand_get(): array { return ['ok' => true, 'brand' => mkt_brand_saved(), 'resolved' => mkt_brand()]; }
 
-function mkt_brand_save(array $in): array {
+// $only: member partial update, only these keys are validated and written (null = all keys, as for the owner).
+function mkt_brand_save(array $in, ?array $only = null): array {
+  $on = fn(string $k) => $only === null || in_array($k, $only, true);
   $bad = fn(string $m) => ['ok' => false, 'msg' => $m];
   $s = fn(string $k) => trim((string)($in[$k] ?? ''));
   $one = fn(string $k) => mkt_oneline($s($k));
@@ -64,27 +66,28 @@ function mkt_brand_save(array $in): array {
     'contact_email' => $one('contact_email'), 'whatsapp' => $one('whatsapp'), 'brand_color1' => $one('brand_color1'), 'brand_color2' => $one('brand_color2'),
     'default_lang' => $one('default_lang') ?: 'en', 'brand_logo' => $one('brand_logo')];
   $len = fn(string $x) => mb_strlen($x);
-  if ($len($v['brand_name']) < 2 || $len($v['brand_name']) > 80) return $bad('Brand name must be 2 to 80 characters.');
-  if ($len($v['brand_desc']) > 600) return $bad('Description is too long (600 characters max).');
-  if ($len($v['audience']) > 200) return $bad('Audience is too long (200 characters max).');
-  if ($len($v['tone']) > 80) return $bad('Tone is too long (80 characters max).');
-  if ($len($v['cta_text']) < 2 || $len($v['cta_text']) > 80) return $bad('Call-to-action text must be 2 to 80 characters.');
-  if ($v['contact_email'] !== '' && (!filter_var($v['contact_email'], FILTER_VALIDATE_EMAIL) || $len($v['contact_email']) > 120)) return $bad('Please enter a valid contact email.');
-  if ($v['whatsapp'] !== '' && (!preg_match('/^[0-9+ ]+$/', $v['whatsapp']) || strlen($v['whatsapp']) > 20)) return $bad('Please enter a valid WhatsApp number.');
+  if ($on('brand_name') && ($len($v['brand_name']) < 2 || $len($v['brand_name']) > 80)) return $bad('Brand name must be 2 to 80 characters.');
+  if ($on('brand_desc') && $len($v['brand_desc']) > 600) return $bad('Description is too long (600 characters max).');
+  if ($on('audience') && $len($v['audience']) > 200) return $bad('Audience is too long (200 characters max).');
+  if ($on('tone') && $len($v['tone']) > 80) return $bad('Tone is too long (80 characters max).');
+  if ($on('cta_text') && ($len($v['cta_text']) < 2 || $len($v['cta_text']) > 80)) return $bad('Call-to-action text must be 2 to 80 characters.');
+  if ($on('contact_email') && $v['contact_email'] !== '' && (!filter_var($v['contact_email'], FILTER_VALIDATE_EMAIL) || $len($v['contact_email']) > 120)) return $bad('Please enter a valid contact email.');
+  if ($on('whatsapp') && $v['whatsapp'] !== '' && (!preg_match('/^[0-9+ ]+$/', $v['whatsapp']) || strlen($v['whatsapp']) > 20)) return $bad('Please enter a valid WhatsApp number.');
   foreach (['brand_color1', 'brand_color2'] as $k)
-    if ($v[$k] !== '' && !preg_match('/^#[0-9A-Fa-f]{6}$/', $v[$k])) return $bad('Colour must look like #1A2B3C.');
-  if (!in_array($v['default_lang'], ['en', 'hi', 'hinglish'], true)) return $bad('Please choose a language.');
-  if ($v['brand_logo'] !== '' && $v['brand_logo'] !== '0') {
+    if ($on($k) && $v[$k] !== '' && !preg_match('/^#[0-9A-Fa-f]{6}$/', $v[$k])) return $bad('Colour must look like #1A2B3C.');
+  if ($on('default_lang') && !in_array($v['default_lang'], ['en', 'hi', 'hinglish'], true)) return $bad('Please choose a language.');
+  if (!$on('brand_logo')) {}
+  elseif ($v['brand_logo'] !== '' && $v['brand_logo'] !== '0') {
     $row = ctype_digit($v['brand_logo']) ? mkt_row("SELECT id FROM mydata_files WHERE id = ? AND kind = 'image'", [(int)$v['brand_logo']]) : null;
     if (!$row) return $bad('Logo must be one of your My Data images.');
   } else $v['brand_logo'] = '';
-  foreach ($v as $k => $val) mkt_setting_set($k, $val);
+  foreach ($v as $k => $val) if ($on($k)) mkt_setting_set($k, $val);
   return ['ok' => true];
 }
 
 function mkt_member_brand_get(array $g): array { return mkt_brand_get(); }
 function mkt_member_brand_save(array $g): array {
-  $r = mkt_brand_save(body());
+  $r = mkt_brand_save(body(), array_values(array_intersect(MKT_BRAND_KEYS, array_keys(body()))));
   if (!$r['ok']) json_out($r, 422);
   return $r;
 }

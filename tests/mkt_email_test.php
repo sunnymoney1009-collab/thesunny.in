@@ -126,3 +126,86 @@ function test_email_in_reply_to_keeps_brackets_and_blocks_injection() {
   foreach ($raw as $m) assert_true(str_contains($m, "\r\n\r\n"), 'CRLF header/body separator');
   assert_true(!preg_match('/^Bcc:/mi', explode("\r\n\r\n", $raw[2], 2)[0]), 'no injected header');
 }
+
+// ---------- M4 Task 2: workspace-aware mail out ----------
+
+// A member with a workspace, brand and a rendering version #1 in it. Leaves that workspace selected. Workspace 0 gets owner_emails first.
+function wsmail_member(string $email, string $brand, string $contact, string $uname = 'A'): array {
+  mkt_ws_use(0); mkt_setting_set('owner_emails', 'owner@example.in');
+  $m = mkt_test_member($email); $w = mkt_ws_create($m['id'], $brand);
+  mkt_ws_use($w);
+  mkt_setting_set('brand_name', $brand); mkt_setting_set('contact_email', $contact);
+  [$cid, $vid, $key] = email_setup();
+  mkt_setting_set('owner_emails', 'ignored-in-member@example.com');
+  $GLOBALS['TS_MAIL_FAKE'] = [];
+  return [$w, $cid, $vid, $key, $m];
+}
+
+function test_member_approval_mail_goes_to_member_only() {
+  [$w, $cid, $vid, $key, $m] = wsmail_member('a-mail@x.in', 'Acme Tools', 'hi@acme.example');
+  send_approval($vid);
+  assert_eq(1, count($GLOBALS['TS_MAIL_FAKE']));
+  $mail = $GLOBALS['TS_MAIL_FAKE'][0];
+  assert_eq('a-mail@x.in', $mail[0]);
+  assert_true(str_contains($mail[1], "[MA$w-"), $mail[1]);
+  assert_true(str_contains($mail[4], "act.html?w=$w&amp;t="), 'act link');
+  assert_true(str_contains($mail[4], "https://thesunny.in/mkt-media/w$w/$key/"), 'media base');
+  assert_true(str_contains($mail[4], 'Acme Tools · Content Ready for Approval'), 'header');
+  assert_eq('Acme Tools via Sunny AI', mkt_mail_from_name());
+}
+function test_owner_approval_mail_unchanged() {
+  [$cid, $vid, $key] = email_setup();
+  send_approval($vid);
+  $mail = email_sent();
+  assert_true(str_ends_with($mail[1], "[MA-{$cid}v1]"), $mail[1]);
+  assert_true(str_contains($mail[4], 'act.html?t='), 'owner link'); assert_true(!str_contains($mail[4], 'w=1'), 'no w=');
+  assert_true(str_contains($mail[4], "https://thesunny.in/mkt-media/$key/"), 'owner media');
+  assert_true(str_contains($mail[4], 'AI Marketing Agent &middot; Content Ready for Approval'), 'owner header');
+  assert_eq('Sunny AI Marketing Agent', mkt_mail_from_name());
+  assert_eq("[MA-3v2]", mkt_tag(3, 2));
+}
+function test_member_notice_never_to_owner() {
+  [$w, , , , $m] = wsmail_member('a-notice@x.in', 'Acme Tools', 'hi@acme.example');
+  assert_eq(true, send_notice('x', 'y'));
+  assert_eq(1, count($GLOBALS['TS_MAIL_FAKE'])); assert_eq('a-notice@x.in', $GLOBALS['TS_MAIL_FAKE'][0][0]);
+  assert_eq("[MA$w-4v2]", mkt_tag(4, 2));
+  $GLOBALS['TS_MAIL_FAKE'] = [];
+  db()->prepare('UPDATE users SET verified_at = NULL WHERE id = ?')->execute([$m['id']]);
+  assert_eq([], mkt_notice_to());
+  assert_eq(false, send_notice('x', 'y'));
+  assert_eq([], $GLOBALS['TS_MAIL_FAKE']);
+}
+function test_from_name_header_safe() {
+  wsmail_member('a-from@x.in', "Acme \"Tools\"\r\nBcc: x@evil.example" . str_repeat('é', 80), 'hi@acme.example');
+  $n = mkt_mail_from_name();
+  assert_true(!preg_match('/[\r\n"<>]/', $n), 'unsafe chars');
+  assert_true(mb_strlen($n) <= 74, mb_strlen($n)); assert_true(str_ends_with($n, ' via Sunny AI'), $n);
+  mkt_setting_set('brand_name', '');
+  assert_eq('Sunny AI Marketing Agent via Sunny AI', mkt_mail_from_name());
+}
+function test_cross_brand_mail_no_leak() {
+  [$w1, , $v1] = wsmail_member('a-leak@x.in', 'Acme Tools', 'hi@acme.example');
+  send_approval($v1); send_notice('n', 'body');
+  $mailsA = $GLOBALS['TS_MAIL_FAKE'];
+  [$w2, , $v2] = wsmail_member('b-leak@x.in', 'Bolt Bikes', 'hi@bolt.example');
+  send_approval($v2); send_notice('n', 'body');
+  $mailsB = $GLOBALS['TS_MAIL_FAKE'];
+  assert_eq(2, count($mailsA)); assert_eq(2, count($mailsB));
+  foreach ($mailsA as $x) assert_eq('a-leak@x.in', $x[0]); foreach ($mailsB as $x) assert_eq('b-leak@x.in', $x[0]);
+  $flat = fn($ms) => json_encode($ms);
+  foreach (['Bolt', 'bolt.example', 'b-leak@x.in'] as $s) assert_true(!str_contains($flat($mailsA), $s), "A leaks $s");
+  foreach (['Acme', 'acme.example', 'a-leak@x.in'] as $s) assert_true(!str_contains($flat($mailsB), $s), "B leaks $s");
+  foreach ([$mailsA, $mailsB] as $ms) foreach ($ms as $m) assert_true(!str_contains(json_encode($m), 'Sunny Kumar'), 'owner brand');
+}
+
+// M4 Task 4 (carry-over): an empty member brand name falls back to the agent name in the approval header and text.
+function test_member_approval_mail_empty_brand_falls_back() {
+  [$w, $cid, $vid] = wsmail_member('a-empty@x.in', '', 'hi@acme.example');
+  send_approval($vid);
+  $mail = $GLOBALS['TS_MAIL_FAKE'][0];
+  assert_true(str_contains($mail[4], 'Sunny AI Marketing Agent · Content Ready for Approval'), 'header fallback');
+  assert_true(!str_contains($mail[4], '> · Content Ready'), 'no empty name');
+  assert_true(str_starts_with($mail[2], 'Sunny AI Marketing Agent - Content Ready for Approval'), substr($mail[2], 0, 60));
+  assert_eq('Sunny AI Marketing Agent via Sunny AI', mkt_mail_from_name());
+  mkt_ws_use(0);
+}

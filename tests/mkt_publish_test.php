@@ -211,3 +211,33 @@ function test_publish_status_of_a_campaign() {
   assert_eq('partly posted', mkt_publish_status(['by_hand', 'skipped']));
   assert_eq('partly posted', mkt_publish_status(['failed']));
 }
+
+// ---------- M4 Task 4: member approve gives post-by-hand pieces and the summary at once ----------
+function test_member_approve_by_hand_and_summary() {
+  $m = mkt_test_member('pub-a@x.in'); $w = mkt_ws_create($m['id'], 'Acme Tools'); mkt_ws_use($w);
+  mkt_setting_set('brand_name', 'Acme Tools');
+  [$cid, $vid, $t] = pub_setup();
+  $key = str_repeat('cd', 16);
+  mkt_db()->exec("UPDATE campaigns SET media_key = '$key' WHERE id = $cid");
+  mkt_db()->exec("UPDATE pieces SET files_json = '{\"image\":\"v1/p' || id || '.png\",\"thumb\":\"v1/p' || id || '-thumb.jpg\"}' WHERE version_id = $vid");
+  $GLOBALS['TS_MAIL_FAKE'] = [];
+  $r = act_do($t['approve']);
+  assert_eq(true, $r['ok']); assert_eq('approve', $r['action']);
+  assert_eq(5, pub_count()); assert_eq(5, pub_count("status = 'by_hand'"));
+  assert_eq([MKT_PUB_MEMBER_HAND], array_values(array_unique(mkt_db()->query('SELECT note FROM publications')->fetchAll(PDO::FETCH_COLUMN))));
+  assert_eq(0, pub_jobs(), 'no publish job');
+  $sum = array_values(array_filter($GLOBALS['TS_MAIL_FAKE'], fn($x) => str_contains($x[1], 'Ready to post by hand:')));
+  assert_eq(1, count($sum), 'one summary mail');
+  assert_eq('pub-a@x.in', $sum[0][0]);
+  assert_true(str_starts_with($sum[0][1], 'AI Marketing Agent – Ready to post by hand: Diwali GST '), $sum[0][1]);
+  assert_true(str_contains($sum[0][4], '<h2 style="margin:0 0 12px">Ready to post by hand: Diwali GST</h2>'), 'html heading');
+  assert_eq(0, count(array_filter($GLOBALS['TS_MAIL_FAKE'], fn($x) => str_contains($x[1], 'Posted:'))), 'never "Posted" for a member');
+  assert_true(str_starts_with($sum[0][2], 'Your pieces for Diwali GST are ready to post by hand.'), $sum[0][2]);
+  assert_true(!str_contains($sum[0][2], 'Posting finished'), 'no posting-finished line');
+  assert_true(str_contains($sum[0][2], 'Post by hand'), 'by hand text');
+  assert_true(str_contains($sum[0][2], "https://thesunny.in/mkt-media/w$w/$key/v1/"), 'member media links');
+  assert_true(str_contains($sum[0][1], "[MA$w-{$cid}v1]"), $sum[0][1]);
+  assert_true(mkt_db()->query("SELECT publish_summary_at FROM campaigns WHERE id = $cid")->fetchColumn() !== null, 'summary stamped');
+  foreach ($GLOBALS['TS_MAIL_FAKE'] as $x) assert_eq('pub-a@x.in', $x[0]);
+  mkt_ws_use(0);
+}

@@ -6,6 +6,10 @@
 const MKT_JOB_FAIL_SUBJECT = 'AI Marketing Agent – job failed';
 const MKT_BUDGET_SUBJECT = 'AI Marketing Agent – monthly AI budget reached';
 const MKT_KB_ORIGIN = 'https://thesunny.in/';
+const MKT_CREDITS_SUBJECT = 'AI Marketing Agent – out of credits';
+const MKT_PAUSED_SUBJECT = 'AI Marketing Agent – paused for now';
+const MKT_CAMPAIGNS_URL = 'https://thesunny.in/marketing-agent/dashboard/#campaigns';
+const MKT_CREDITS_URL = 'https://thesunny.in/marketing-agent/dashboard/#credits';
 
 // One line to stdout (docker logs). Tests capture into $GLOBALS['MKT_LOG']. Callers never pass secrets.
 function mkt_log(string $msg): void {
@@ -163,12 +167,30 @@ function mkt_run_job(array $job): bool {
   }
 }
 
-// Member job stopped for credits, the video limit or the platform cap: failed at once, an event, a log line, no mail.
+// Member job stopped for credits, the video limit or the platform cap: failed at once, an event, a log line.
+// A mailed command (make_brief whose mails row is not from the dashboard) gets one out-of-credits notice, ever: the
+// row is marked 'credits_notice' before the mail goes, so a Retry or a second round never mails again.
 function mkt_credits_stop(array $job, Throwable $e): void {
-  $id = (int)$job['id']; $err = mkt_err($e);
-  mkt_log("job $id " . (string)($job['kind'] ?? '') . " stopped for credits: $err");
+  $id = (int)$job['id']; $err = mkt_err($e); $kind = (string)($job['kind'] ?? '');
+  mkt_log("job $id $kind stopped for credits: $err");
   try { job_stop($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record the stop: " . mkt_err($e2)); }
   try { mkt_event('credits', $err); } catch (Throwable $e2) { mkt_log("job $id: credits event failed: " . mkt_err($e2)); }
+  if (mkt_ws_current() === 0 || $kind !== 'make_brief') return;
+  try {
+    $mid = (int)(mkt_job_payload($job)['mail_id'] ?? 0);
+    $st = mkt_db()->prepare("UPDATE mails SET reason = 'credits_notice' WHERE id = ? AND auth_result != 'dashboard' AND reason != 'credits_notice'");
+    $st->execute([$mid]);
+    if ($st->rowCount() !== 1) return;
+    if (str_starts_with($err, 'Out of credits')) {
+      $subject = MKT_CREDITS_SUBJECT;
+      $text = "The agent could not start the request you mailed:\n\n$err\n\n"
+        . "Buy credits or check your balance here: " . MKT_CREDITS_URL . "\nThen press Retry on the request in your dashboard.";
+    } else { // platform cap, budget, video limit: nothing for the member to buy
+      $subject = MKT_PAUSED_SUBJECT;
+      $text = "Your request could not start: $err. Nothing was charged. Please press Retry on your dashboard later: " . MKT_CAMPAIGNS_URL;
+    }
+    mkt_call('send_notice', $subject, $text, null);
+  } catch (Throwable $e2) { mkt_log("job $id: out-of-credits notice failed: " . mkt_err($e2)); }
 }
 
 // Single worker: a job still 'running' at start was cut off (restart, OOM). Counts as a failed try.
@@ -182,8 +204,8 @@ function mkt_jobs_recover(): int {
   foreach ($ids as $id) {
     $settled = false;
     if ($w > 0) {
-      try { $settled = mkt_job_settled_ok($w, (int)$id); }
-      catch (Throwable $e) { mkt_log("job ws$w #$id: could not read the credit settle: " . mkt_err($e)); }
+      try { $settled = (bool)mkt_call('mkt_job_settled_ok', $w, (int)$id); }
+      catch (Throwable $e) { mkt_log("ADMIN: job $id left running: could not read its credit hold (" . mkt_err($e) . ')'); continue; }
       try { $back = mkt_job_unhold($w, (int)$id); if ($back > 0) mkt_log("job ws$w #$id: $back held credit(s) returned after restart"); }
       catch (Throwable $e) { mkt_log("job ws$w #$id: could not return the credit hold: " . mkt_err($e)); }
     }
@@ -261,15 +283,12 @@ function mkt_kb_schedule(): bool {
   return true;
 }
 
-// Member workspaces (w > 0) may only run these kinds until M4/M5 open mail, campaigns and publishing to them.
-const MKT_MEMBER_JOB_KINDS = ['kb_refresh', 'mydata_pdf'];
+// Member workspaces (w > 0) may only run these kinds. publish, social_import and notify_fail stay refused until M5.
+const MKT_MEMBER_JOB_KINDS = ['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise'];
 
 // Workspace 0 may run everything; a member job of any other kind is refused before dispatch.
 function mkt_member_job_allowed(array $job): bool {
-  $kind = (string)($job['kind'] ?? '');
-  if (mkt_ws_current() === 0 || in_array($kind, MKT_MEMBER_JOB_KINDS, true)) return true;
-  // Test hook until M4 opens the real kinds to members.
-  return !empty($GLOBALS['TS_TEST']) && in_array($kind, (array)($GLOBALS['MKT_MEMBER_KINDS_TEST'] ?? []), true);
+  return mkt_ws_current() === 0 || in_array((string)($job['kind'] ?? ''), MKT_MEMBER_JOB_KINDS, true);
 }
 
 // Queues kb_refresh for the current member workspace when kb_refresh_date is empty or 7+ IST days old, and at least

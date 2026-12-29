@@ -21,6 +21,8 @@ const MKT_PUB_YT_PRIVATE = "YouTube kept this private until Google's audit; publ
 // Note of a skipped row whose platform was not connected when it came up: Retry is allowed once the account is connected.
 // The Instagram form (Meta connected, no Instagram business account linked) adds a suffix.
 const MKT_PUB_NOT_CONNECTED = 'not connected';
+// Note of every member publication row in M4: no publish job is queued for a member workspace.
+const MKT_PUB_MEMBER_HAND = 'Post by hand: posting to your own accounts opens soon';
 const MKT_PUB_TERMINAL = ['posted', 'failed', 'skipped', 'cancelled', 'by_hand'];
 
 function pub_note_not_connected(string $note): bool {
@@ -39,7 +41,12 @@ function pub_enqueue(int $version_id): int {
   $pieces->execute([$version_id]);
   $ins = $db->prepare('INSERT OR IGNORE INTO publications (piece_id, version_id, campaign_id, target, status, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)');
   $queued = 0;
+  $member = mkt_ws_current() > 0;
   foreach ($pieces->fetchAll() as $p) {
+    if ($member) { // M4: members post by hand; member publishing (and its review flags) comes in M5
+      $ins->execute([$p['id'], $version_id, $cid, MKT_PUB_TARGETS[$p['format']] ?? (string)$p['format'], 'by_hand', MKT_PUB_MEMBER_HAND, $t, $t]);
+      continue;
+    }
     $map = MKT_PUB_TARGETS[$p['format']] ?? null;
     if ($map === null) { // unmapped formats keep a stable target so the unique key still guards a second approve
       $ins->execute([$p['id'], $version_id, $cid, (string)$p['format'], 'by_hand', 'Post by hand: no API for this format', $t, $t]);

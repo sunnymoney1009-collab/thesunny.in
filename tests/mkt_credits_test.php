@@ -48,9 +48,43 @@ function test_user_limits_trial_vs_paid() {
   assert_eq(2, mkt_user_limits($a['id'])['mkt_max_websites']); assert_eq(true, mkt_user_plan($a['id'])['paid']);
   $q = mkc_plan(['name' => 'NoMkt', 'projects' => ['gst-bill'], 'mkt_max_websites' => 5]);
   assert_true(user_set_plan($a['id'], $q)['ok']);
+  assert_eq(2, mkt_user_limits($a['id'])['mkt_max_websites'], 'the marketing subscription row still governs');
+  assert_true(sub_revoke($a['id'], 'marketing-agent')['ok']);
   assert_eq(1, mkt_user_limits($a['id'])['mkt_max_websites']);
   assert_true(user_set_plan($a['id'], $p, now() - 5)['ok']);
   assert_eq(1, mkt_user_limits($a['id'])['mkt_max_websites']);
+}
+function mkc_sub(int $uid, string $status, int $ends, ?int $planId): void {
+  db()->prepare("INSERT INTO subscriptions (user_id, project_slug, status, starts, ends, plan_id) VALUES (?, 'marketing-agent', ?, ?, ?, ?)
+    ON CONFLICT(user_id, project_slug) DO UPDATE SET status = excluded.status, ends = excluded.ends, plan_id = excluded.plan_id")
+    ->execute([$uid, $status, now() - 100, $ends, $planId]);
+}
+function test_user_plan_from_subscription_after_admin_extend() {
+  $a = mkt_test_member('a@x.in'); $p = mkc_plan(['mkt_max_websites' => 3]);
+  assert_eq(null, db()->query("SELECT plan_id FROM users WHERE id = {$a['id']}")->fetchColumn());
+  mkc_sub($a['id'], 'active', now() + 86400 * 30, $p);
+  assert_eq(true, mkt_user_plan($a['id'])['paid']);
+  assert_eq(3, mkt_user_limits($a['id'])['mkt_max_websites']);
+}
+function test_user_plan_revoked_subscription_gives_trial_limits() {
+  $a = mkt_test_member('a@x.in'); $p = mkc_plan(['mkt_max_websites' => 3]);
+  assert_true(user_set_plan($a['id'], $p)['ok']);
+  assert_eq(true, mkt_user_plan($a['id'])['paid']);
+  assert_true(sub_revoke($a['id'], 'marketing-agent')['ok']);
+  assert_eq(false, mkt_user_plan($a['id'])['paid']);
+  assert_eq(1, mkt_user_limits($a['id'])['mkt_max_websites']);
+}
+function test_user_plan_active_subscription_without_plan_id_uses_user_plan() {
+  $a = mkt_test_member('a@x.in'); $p = mkc_plan(['mkt_max_websites' => 3]);
+  db()->prepare('UPDATE users SET plan_id = ?, plan_ends = ? WHERE id = ?')->execute([$p, now() + 86400, $a['id']]);
+  mkc_sub($a['id'], 'active', now() + 86400, null);
+  assert_eq(true, mkt_user_plan($a['id'])['paid']);
+  assert_eq(3, mkt_user_limits($a['id'])['mkt_max_websites']);
+}
+function test_user_plan_expired_subscription_is_trial() {
+  $a = mkt_test_member('a@x.in'); $p = mkc_plan(['mkt_max_websites' => 3]);
+  mkc_sub($a['id'], 'active', now() - 1, $p);
+  assert_eq(false, mkt_user_plan($a['id'])['paid']);
 }
 function test_ws_limits_drive_member_caps() {
   $a = mkt_test_member('a@x.in'); $w = mkt_ws_create($a['id'], 'A Co'); mkt_ws_use($w);

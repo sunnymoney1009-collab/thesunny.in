@@ -250,7 +250,11 @@ function mkt_bg_colour_names(): string {
 }
 
 function mkt_bg_prompt(string $prompt): string {
-  $p = trim($prompt) !== '' ? trim($prompt) : 'soft flowing shapes in navy blue, electric blue and purple light';
+  $p = trim($prompt);
+  if ($p === '') {
+    if (mkt_ws_current() === 0) $p = 'soft flowing shapes in navy blue, electric blue and purple light';
+    else { [$c1, $c2, $c3] = mkt_brand()['colors']; $p = "soft flowing shapes in $c1, $c2 and $c3 light"; } // never the owner's colours
+  }
   return "Abstract background image for a marketing poster: $p. Brand colours " . mkt_bg_colour_names() . ". "
     . 'Abstract background only: no text, no letters, no numbers, no logos, no UI, no screens, no people.';
 }
@@ -324,7 +328,7 @@ function render_piece(int $piece_id): void {
   $logo = '';
   if ($brand['logo_file_id'] !== null) {
     $lrow = mkt_row('SELECT * FROM mydata_files WHERE id = ?', [$brand['logo_file_id']]);
-    if ($lrow) $logo = mydata_file_path($lrow);
+    if ($lrow && $lrow['kind'] === 'image') $logo = mydata_file_path($lrow); // '' when the file is missing: initials badge
   }
   $base = ['logo_path' => $logo !== '' ? $logo : mkt_asset_path('logo'), 'lang' => $lang, 'contact' => $brand['contact_line'], 'cta' => (string)$p['cta']];
   $shot = (string)($visual['kind'] ?? '') === 'ai_bg' ? '' : (string)($visual['screenshot'] ?? $visual['url'] ?? '');

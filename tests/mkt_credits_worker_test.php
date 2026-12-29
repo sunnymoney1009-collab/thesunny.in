@@ -2,11 +2,10 @@
 // M3 Task 3: worker reserve/settle around mkt_run_job, platform cap, video limit, ws0 PDO cache. No network.
 require_once __DIR__ . '/../worker/lib/dispatch.php';
 
-// A trial member with a workspace; the test-kind hook opens the metered kinds. Leaves workspace $w selected.
+// A trial member with a workspace. Leaves workspace $w selected.
 function mcw_member(string $email = 'a@x.in'): array {
   $a = mkt_test_member($email); $w = mkt_ws_create($a['id'], 'A Co');
-  $GLOBALS['MKT_MEMBER_KINDS_TEST'] = MKT_METERED_KINDS;
-  $GLOBALS['MKT_LOG'] = [];
+  $GLOBALS['MKT_LOG'] = []; unset($GLOBALS['MKT_DISPATCH_FAKE']);
   mkt_ws_use($w);
   return ['uid' => $a['id'], 'w' => $w];
 }
@@ -14,6 +13,7 @@ function mcw_member(string $email = 'a@x.in'): array {
 function mcw_fake(float $usd, string $task = 'brief', ?Throwable $throw = null): ArrayObject {
   $calls = new ArrayObject();
   $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use ($usd, $task, $throw, $calls) {
+    if ($fn === 'mkt_job_settled_ok') return $fn(...$args); // recovery's credit read is real
     $calls[] = $fn;
     if ($usd > 0) ai_cost_log($task, 'p', 'm', 10, 10, $usd, true);
     if ($throw) throw $throw;
@@ -180,6 +180,24 @@ function test_member_budget_stop_has_no_mail() {
   assert_eq(100, mkt_balance($m['uid'])['total'], 'hold returned');
 }
 
+function test_member_platform_cap_stop_on_mailed_command_sends_paused_notice() {
+  setting_set('mkt_platform_cap_inr_month', '1');
+  $m = mcw_member(); mkt_credit_tick($m['uid']);
+  mkt_ledger_add($m['uid'], 0, 'refund', 'paid', 'cap-seed', 'x', null, 2, 5);
+  mkt_db()->exec("INSERT INTO mails (message_id, from_addr, subject, received, auth_result, status, kind, text) VALUES ('cap1', 'a@x.in', 'Cap one', 1, 'pass', 'new', 'command', '')");
+  $mid = (int)mkt_db()->lastInsertId();
+  $calls = mcw_fake(0); $inner = $GLOBALS['MKT_DISPATCH_FAKE']; $notices = [];
+  $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use ($inner, &$notices) { if ($fn === 'send_notice') { $notices[] = $args; return null; } return $inner($fn, $args); };
+  $j = mcw_claim('make_brief', ['mail_id' => $mid]);
+  assert_eq(false, mkt_run_job($j));
+  assert_eq(0, count($calls), 'nothing dispatched');
+  assert_eq(1, count($notices), 'one notice');
+  [$subject, $text] = $notices[0];
+  assert_eq('AI Marketing Agent – paused for now', $subject);
+  assert_true(!str_contains($text, 'Buy credits'), $text);
+  assert_true(str_contains($text, 'The AI service is busy this month') && str_contains($text, 'Nothing was charged') && str_contains($text, '#campaigns'), $text);
+}
+
 function test_ws0_pdo_reused_across_rounds() {
   mkt_ws_use(0); $a = mkt_db();
   mkt_ws_use(1); $m1 = mkt_db();
@@ -211,6 +229,24 @@ function test_restart_returns_unsettled_hold() {
   assert_eq($before, mkt_balance($m['uid']));
   // a settled try is not reversed twice, and workspace 0 never touches the ledger
   assert_eq(0, mkt_job_unhold(0, (int)$j['id']));
+}
+
+// r1: a failed read of the credit hold leaves the job running; no unhold, no fail, an ADMIN line.
+function test_recover_settled_read_error_leaves_job_running() {
+  $m = mcw_member(); mkt_credit_tick($m['uid']);
+  $j = mcw_claim('make_brief', ['mail_id' => 1]);
+  mkt_job_reserve($m['w'], $j);
+  $rows = count(mcw_rows($m['uid'])); $tries = mcw_job((int)$j['id'])['tries'];
+  $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) {
+    if ($fn === 'mkt_job_settled_ok') throw new RuntimeException('database is locked');
+    return $fn(...$args);
+  };
+  $GLOBALS['MKT_LOG'] = [];
+  mkt_jobs_recover();
+  $row = mcw_job((int)$j['id']);
+  assert_eq('running', $row['status']); assert_eq($tries, $row['tries']);
+  assert_eq($rows, count(mcw_rows($m['uid'])), 'no ledger row added');
+  assert_true(count(array_filter($GLOBALS['MKT_LOG'], fn($l) => str_starts_with($l, 'ADMIN:') && str_contains($l, "job {$j['id']}"))) > 0, 'ADMIN line');
 }
 
 // ---- M3 final-review fix wave ----
@@ -353,4 +389,48 @@ function test_sweep_logs_done_job_for_admin() {
   assert_eq(100, mkt_balance($m['uid'])['total']);
   assert_true(count(array_filter($GLOBALS['MKT_LOG'], fn($l) => str_starts_with($l, "ADMIN: job ws{$m['w']} #{$j['id']} is done"))) > 0, implode(' | ', $GLOBALS['MKT_LOG']));
   assert_eq('done', mcw_job((int)$j['id'])['status']);
+}
+
+// ---------- M4 Task 4 ----------
+function test_member_out_of_credits_mail_command_notice() {
+  db()->exec('UPDATE plans SET mkt_credits_month = 0 WHERE is_trial_plan = 1');
+  [$m, $w] = mwp_setup();
+  try {
+    assert_eq(0, mkt_balance($m['id'])['total']);
+    $r = mkt_route_mail(rt_mail(['subject' => 'Diwali campaign', 'text' => 'Make a Diwali campaign']));
+    assert_eq('command', $r['kind']);
+    mkt_ws_use($w); $GLOBALS['TS_MAIL_FAKE'] = [];
+    mwp_run(); mwp_run(); // two worker rounds
+    $j = mkt_db()->query("SELECT id, status, error FROM jobs WHERE kind = 'make_brief'")->fetch();
+    assert_eq('failed', $j['status']);
+    assert_true(str_starts_with((string)$j['error'], 'Out of credits'), (string)$j['error']);
+    assert_eq(1, count($GLOBALS['TS_MAIL_FAKE']), 'one notice');
+    [$to, $subj, $text] = $GLOBALS['TS_MAIL_FAKE'][0];
+    assert_eq('a@acme.example', $to);
+    assert_eq('AI Marketing Agent – out of credits', $subj);
+    assert_true(str_contains($text, (string)$j['error']), 'job error in text');
+    assert_true(str_contains($text, 'https://thesunny.in/marketing-agent/dashboard/#credits'), 'credits link');
+    assert_eq('credits_notice', mkt_db()->query("SELECT reason FROM mails WHERE kind = 'command'")->fetchColumn());
+    // a Retry of the same command never mails again
+    mkt_db()->exec("UPDATE jobs SET status = 'queued', tries = 0, run_at = 0 WHERE id = {$j['id']}");
+    mwp_run();
+    assert_eq(1, count($GLOBALS['TS_MAIL_FAKE']), 'still one notice');
+    // a dashboard command in the same state sends no mail
+    mkt_db()->exec("INSERT INTO mails (message_id, from_addr, subject, auth_result, status, kind) VALUES ('<dash1@x>', 'a@acme.example', 'From the dashboard', 'dashboard', 'done', 'command')");
+    job_add('make_brief', ['mail_id' => (int)mkt_db()->lastInsertId()]);
+    mwp_run();
+    assert_eq('failed', mkt_db()->query("SELECT status FROM jobs WHERE kind = 'make_brief' ORDER BY id DESC LIMIT 1")->fetchColumn());
+    assert_eq(1, count($GLOBALS['TS_MAIL_FAKE']), 'no mail for a dashboard command');
+  } finally { e2e_cleanup(); mkt_ws_use(0); }
+}
+
+function test_member_plan_ignores_owner_budget() {
+  $a = mkt_test_member('plan@x.in'); $w = mkt_ws_create($a['id'], 'A Co'); mkt_ws_use($w);
+  mkt_setting_set('budget_inr_month', '0');
+  plan_setup();
+  $vid = plan_make([plan_piece('ig_post'), plan_piece('ig_post')]);
+  assert_true((int)mkt_db()->query("SELECT COUNT(*) FROM pieces WHERE version_id = $vid")->fetchColumn() > 0, 'pieces made');
+  assert_eq(0, (int)mkt_db()->query("SELECT COUNT(*) FROM events WHERE kind = 'budget_stop'")->fetchColumn());
+  assert_eq(0, count(array_filter($GLOBALS['TS_MAIL_FAKE'], fn($x) => str_contains($x[1], 'budget'))), 'no budget mail');
+  mkt_ws_use(0);
 }

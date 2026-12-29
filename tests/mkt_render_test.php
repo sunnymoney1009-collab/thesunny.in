@@ -307,3 +307,59 @@ function test_render_bg_accepts_relative_uploads_path_and_norm_keeps_it() {
     assert_eq('', json_decode($f['visual_json'], true)['screenshot']);
   } finally { render_cleanup(); }
 }
+
+// ---------- M4 Task 4: brand logo checks, member default background prompt ----------
+// Run fake that also records whether each poster used the initials badge (inline SVG) or an <img> logo.
+function render_fake_run_logo(?array &$calls, ?array &$logos): void {
+  render_fake_run($calls); $inner = $GLOBALS['MKT_RUN_FAKE']; $logos = [];
+  $GLOBALS['MKT_RUN_FAKE'] = function (array $argv) use ($inner, &$logos) {
+    foreach ($argv as $a) if (str_starts_with($a, '--user-data-dir=')) {
+      $html = (string)@file_get_contents(dirname(substr($a, 16)) . '/poster.html');
+      $logos[] = str_contains($html, '<svg class="logo"') ? 'badge' : (str_contains($html, '<img class="logo"') ? 'img' : '?');
+    }
+    return $inner($argv);
+  };
+}
+function test_render_ignores_non_image_logo() {
+  mydata_env();
+  $a = mkt_test_member('logo@x.in'); $w = mkt_ws_create($a['id'], 'Acme Tools'); mkt_ws_use($w);
+  mkt_setting_set('brand_name', 'Acme Tools');
+  try {
+    $name = str_repeat('a', 32) . '.pdf';
+    file_put_contents(mydata_root() . "/$name", '%PDF-1.4');
+    mkt_db()->prepare("INSERT INTO mydata_files (kind, name, path, bytes, created_at) VALUES ('pdf', 'doc.pdf', ?, 8, 1)")->execute([$name]);
+    $pdf = (int)mkt_db()->lastInsertId();
+    mkt_db()->prepare("INSERT INTO mydata_files (kind, name, path, bytes, created_at) VALUES ('image', 'gone.png', ?, 8, 1)")->execute([str_repeat('b', 32) . '.png']);
+    $gone = (int)mkt_db()->lastInsertId();
+    foreach ([$pdf, $gone] as $id) {
+      mkt_setting_set('brand_logo', (string)$id);
+      [, , , , [$p]] = render_setup([['format' => 'ig_post']]);
+      render_fake_run_logo($run, $logos); render_fake_ai($ai);
+      render_piece($p);
+      assert_eq('rendered', mkt_db()->query("SELECT status FROM pieces WHERE id = $p")->fetchColumn());
+      assert_eq(['badge'], $logos, "logo $id");
+    }
+    // a real image logo is still used
+    $img = str_repeat('c', 32) . '.png';
+    file_put_contents(mydata_root() . "/$img", render_png(20, 20));
+    mkt_db()->prepare("INSERT INTO mydata_files (kind, name, path, bytes, created_at) VALUES ('image', 'logo.png', ?, 8, 1)")->execute([$img]);
+    mkt_setting_set('brand_logo', (string)mkt_db()->lastInsertId());
+    [, , , , [$p]] = render_setup([['format' => 'ig_post']]);
+    render_fake_run_logo($run, $logos); render_fake_ai($ai);
+    render_piece($p);
+    assert_eq(['img'], $logos, 'image logo');
+  } finally { render_cleanup(); mkt_ws_use(0); }
+}
+function test_member_default_bg_prompt_no_owner_colours() {
+  $owner = mkt_bg_prompt('');
+  assert_true(str_contains($owner, 'soft flowing shapes in navy blue, electric blue and purple light'), 'ws0 default unchanged');
+  $a = mkt_test_member('bg@x.in'); $w = mkt_ws_create($a['id'], 'Acme Tools'); mkt_ws_use($w);
+  mkt_setting_set('brand_color1', '#112233'); mkt_setting_set('brand_color2', '#445566');
+  [$c1, $c2, $c3] = mkt_brand()['colors'];
+  $p = mkt_bg_prompt('');
+  assert_true(str_contains($p, "soft flowing shapes in $c1, $c2 and $c3 light"), $p);
+  assert_true(!str_contains($p, 'navy'), 'no owner colours');
+  assert_true(str_contains(mkt_bg_prompt('red dots'), 'red dots'), 'own prompt kept');
+  mkt_ws_use(0);
+  assert_eq($owner, mkt_bg_prompt(''));
+}

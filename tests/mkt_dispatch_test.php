@@ -388,3 +388,22 @@ function test_kb_schedule_date_saved_only_after_the_job_is_queued() {
   assert_eq(true, mkt_kb_schedule());
   assert_eq('2026-12-26', mkt_setting('kb_refresh_date'));
 }
+
+function test_imap_handle_duplicate_member_mail() {
+  dispatch_unfake(); // a fake left by an earlier test would answer for mkt_route_mail
+  $GLOBALS['TS_NOW'] = 100000; $GLOBALS['MKT_LOG'] = [];
+  mkt_setting_set('owner_emails', 'owner@example.com');
+  $m = mkt_test_member('a@acme.example'); mkt_ws_create($m['id'], 'Acme Tools'); mkt_ws_use(0);
+  $raw = imap_test_raw(['uid' => 7]);
+  $raw['header'] = str_replace(['owner@example.com', '=example.com', '[example.com]'], ['a@acme.example', '=acme.example', '[acme.example]'], $raw['header']);
+  try {
+    assert_eq('Processed', imap_handle($raw));
+    assert_eq(0, mkt_ws_current());
+    assert_eq(0, (int)mkt_db()->query('SELECT COUNT(*) FROM mails')->fetchColumn(), 'nothing in ws0');
+    assert_eq('Processed', imap_handle($raw), 'duplicate kind looked up in ws1');
+    assert_eq(0, mkt_ws_current());
+    mkt_ws_use(1);
+    assert_eq(1, (int)mkt_db()->query('SELECT COUNT(*) FROM mails')->fetchColumn());
+    mkt_ws_use(0);
+  } finally { mkt_ws_use(0); dispatch_unfake(); }
+}

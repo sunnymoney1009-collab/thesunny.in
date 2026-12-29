@@ -108,8 +108,8 @@
     if (m.yt_thumb) media.append(h('img', { src: m.yt_thumb, alt: 'YouTube thumbnail', loading: 'lazy', style: 'max-height:120px' }));
     const box = h('div', { class: 'glass panel', style: 'margin:10px 0' }, h('h3', {}, '#' + p.index + ' ' + p.format + ' (' + p.platform + ')'), media);
     if ((p.flags || []).length) box.append(noteBox('Check this: ' + p.flags.join(', ') + ' (not found in your website or My Data)', '#f59e0b', 'rgba(250,204,21,.22)'));
-    if (!v.editable) {
-      box.append(h('p', { style: 'white-space:pre-wrap' }, p.caption), h('p', {}, p.hashtags), p.slot_at ? h('p', {}, 'Suggested time: ' + fmt(p.slot_at) + ' IST') : null);
+    if (!v.editable || member) { // members decide on whole versions; piece editing stays owner-only
+      put(box, h('p', { style: 'white-space:pre-wrap' }, p.caption), h('p', {}, p.hashtags), p.slot_at ? h('p', {}, 'Suggested time: ' + fmt(p.slot_at) + ' IST') : null);
       for (const b of p.pub_rows || []) box.append(pubLine(p, b, reload));
       return box;
     }
@@ -161,7 +161,7 @@
     if (!j.ok) { panel.append(h('p', {}, j.msg || 'Could not load the campaign.')); return; }
     const c = j.campaign;
     panel.append(button('← Back', back), h('h2', {}, c.name + ' (#' + c.id + ')'),
-      h('p', {}, 'Status: ' + c.status, publishChip(c.publish_status), ' · language: ' + c.language + ' · platforms: ' + (c.platforms || '—') + ' · AI spend: $' + Number(c.budget_used).toFixed(2)),
+      h('p', {}, 'Status: ' + c.status, publishChip(c.publish_status), ' · language: ' + c.language + ' · platforms: ' + (c.platforms || '—') + (member ? '' : ' · AI spend: $' + Number(c.budget_used).toFixed(2))),
       c.objective ? h('p', {}, 'Objective: ' + c.objective) : null);
     const reload = () => showCampaign(id, back);
     for (const v of j.versions) {
@@ -169,26 +169,35 @@
         v.summary ? h('p', {}, v.summary) : null, v.note ? h('p', {}, 'Note: ' + v.note) : null,
         (v.sources || []).length ? h('p', {}, 'Sources: ' + v.sources.map(s => SRC_LABELS[s] || s).join(', ')) : null,
         h('p', {}, 'Sent: ' + fmt(v.sent_at) + (v.decided_at ? ' · decided: ' + fmt(v.decided_at) : '')),
-        h('p', {}, h('a', { href: '/api/mkt/pack?version=' + encodeURIComponent(v.id), class: 'btn btn-ghost' }, 'Download pack (zip)')));
+        h('p', {}, h('a', { href: BASE + 'pack?version=' + encodeURIComponent(v.id), class: 'btn btn-ghost' }, 'Download pack (zip)')));
       if (v.editable) {
+        const dbtn = member ? wbtn : button;
         const note = h('input', { type: 'text', maxLength: 2000, placeholder: 'Note (required for changes)', style: 'width:100%' });
         sec.append(field('Decision note', note), h('div', { class: 'btn-row' },
-          button('Approve…', () => decide(v.id, 'approve', note, reload), 'btn btn-primary'),
-          button('Request changes…', () => decide(v.id, 'changes', note, reload)),
-          button('Reject…', () => decide(v.id, 'reject', note, reload))));
+          dbtn('Approve…', () => decide(v.id, 'approve', note, reload), 'btn btn-primary'),
+          dbtn('Request changes…', () => decide(v.id, 'changes', note, reload)),
+          dbtn('Reject…', () => decide(v.id, 'reject', note, reload))));
       }
       for (const p of v.pieces) sec.append(pieceCard(p, v, reload));
       panel.append(sec);
     }
+    if (member && (j.stopped || []).length) panel.append(h('div', { class: 'glass panel', style: 'margin:10px 0' }, h('h3', {}, 'Stopped work'), j.stopped.map(x => h('div', { style: 'margin:6px 0' },
+      h('p', {}, x.error || 'This step stopped.'), retryButtons(x.job_id, x.out_of_credits, reload)))));
   };
 
+  const campaignTable = (rows, back) => table(['#', 'Name', 'Status', 'Version', 'Pieces', 'Created', ''], (rows || []).map(r =>
+    [String(r.id), r.name, h('span', {}, r.status, publishChip(r.publish_status)), 'v' + r.current_version + ' (' + (r.version_status || '—') + ')', String(r.pieces), fmt(r.created_at), button('Open', () => showCampaign(r.id, back))]));
   const campaignList = (status) => async () => {
     const j = await api('campaigns' + (status ? '?status=' + status : ''));
     clear(panel);
-    const open = r => button('Open', () => showCampaign(r.id, campaignList(status)));
-    panel.append(table(['#', 'Name', 'Status', 'Version', 'Pieces', 'Created', ''], (j.campaigns || []).map(r =>
-      [String(r.id), r.name, h('span', {}, r.status, publishChip(r.publish_status)), 'v' + r.current_version + ' (' + (r.version_status || '—') + ')', String(r.pieces), fmt(r.created_at), open(r)])));
+    panel.append(campaignTable(j.campaigns, campaignList(status)));
   };
+  // member: a failed job offers Buy credits (when out of credits) and Retry
+  const retryButtons = (jobId, outOfCredits, reload) => h('div', { class: 'btn-row' },
+    outOfCredits ? button('Buy credits', async () => { select('credits'); }) : null,
+    jobId ? wbtn('Retry', async () => {
+      const r = await api('job-retry', { id: jobId }); say(r.ok ? 'Queued again.' : (r.msg || 'Could not retry.'), r.ok); if (r.ok) reload();
+    }) : null);
 
   // ---------- connections (Settings) ----------
   const CONNECT_ERRORS = { bad_state: 'The connect link expired or was already used. Please try again.', no_credentials: 'Save the App ID / Client ID and secret first, then connect.',
@@ -394,7 +403,28 @@
           tile('Connected accounts', conn.length ? conn.join(', ') : 'None yet'),
           tile('Campaigns', String(j.campaigns ?? 0)), tile('Posts', String(j.posts ?? 0)), tile('Videos', String(j.videos ?? 0)),
           tile('Pending approval', String(j.pending ?? 0)), tile('Posted this month', String(j.posted_month ?? 0)),
-          tile('Credits', j.credits == null ? 'Coming soon' : String(j.credits), j.credits < 0 ? 'Buy credits to continue.' : null), tile('Plan', planText(j.access))));
+          tile('Credits', String(j.credits), j.credits < 0 ? 'Buy credits to continue.' : null), tile('Plan', planText(j.access))));
+    }],
+    campaigns: ['Campaigns', async () => {
+      const j = await api('campaigns'); clear(panel);
+      if (!j.ok) { put(panel, h('p', {}, j.msg || 'Could not load your campaigns.')); return; }
+      const reload = () => memberTabs.campaigns[1]();
+      const ta = h('textarea', { rows: 4, maxLength: 4000, disabled: readOnly, style: 'width:100%', placeholder: 'What should the campaign be about? For example: 3 Instagram posts and 1 reel for our Diwali offer, in Hindi and English.' });
+      const stateLabel = { working: 'Being made', done: 'Ready', failed: 'Stopped', refused: 'Not accepted', clarify: 'Needs a detail' };
+      const stateColor = { working: '#3b82f6', done: '#22c55e', failed: '#ef4444', refused: '#f59e0b', clarify: '#f59e0b' };
+      const reqRow = r => [fmt(r.received), h('span', {}, r.subject || '(no subject)', h('br'), h('small', {}, r.source === 'mail' ? 'By mail' : 'From the dashboard')),
+        h('span', { class: 'chip', style: 'border-color:' + (stateColor[r.state] || '#94a3b8') }, stateLabel[r.state] || String(r.state)),
+        h('span', {}, r.message ? h('div', {}, r.message) : null,
+          r.campaign_id ? h('a', { href: '#', on: { click: e => { e.preventDefault(); showCampaign(r.campaign_id, reload); } } }, 'Open campaign #' + r.campaign_id) : null,
+          r.state === 'failed' ? retryButtons(r.job_id, r.out_of_credits, reload) : null)];
+      put(panel, roNote(), h('h3', {}, 'New campaign'), ta,
+        h('div', { class: 'btn-row' }, wbtn('Start campaign', async () => {
+          const r = await api('campaign-new', { text: ta.value });
+          if (!r.ok) { say(r.msg || 'Could not start the campaign.', false); return; }
+          say('Started. You will get the approval mail in a few minutes.', true); await reload();
+        }, 'btn btn-primary')),
+        h('h3', {}, 'Your requests'), table(['When (IST)', 'Request', 'Status', 'Details'], (j.requests || []).map(reqRow)),
+        h('h3', {}, 'Campaigns'), campaignTable(j.campaigns, reload));
     }],
   };
   // ---------- member mode: Brand, Websites, My Data ----------
@@ -607,7 +637,9 @@
     if (!w.ok) { app.hidden = false; clear(panel).append(h('p', {}, w.msg || 'Could not load your workspaces.')); return; }
     if (!(w.workspaces || []).length) { onboarding(); return; }
     const ov = await api('overview'); readOnly = !!(ov && ov.read_only);
-    app.hidden = false; select('overview');
+    app.hidden = false;
+    const hk = String(location.hash || '').replace(/^#/, '');
+    select(Object.prototype.hasOwnProperty.call(active, hk) ? hk : 'overview');
   };
   if (member) { memberInit(); return; }
 

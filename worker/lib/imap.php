@@ -86,7 +86,7 @@ function imap_html_text(string $html): string {
 }
 
 /**
- * Plain message array -> mkt_ingest() input.
+ * Plain message array -> mkt_route_mail() / mkt_ingest() input.
  * $raw = [uid => int, header => raw header block, text => text body, html => html body, attachments => int].
  */
 function imap_build_message(array $raw): array {
@@ -109,13 +109,15 @@ function imap_build_message(array $raw): array {
 function imap_handle(array $raw): ?string {
   $uid = (int)($raw['uid'] ?? 0);
   try {
-    $r = mkt_call('mkt_ingest', imap_build_message($raw));
-    $kind = (string)($r['kind'] ?? 'ignored'); $reason = (string)($r['reason'] ?? '');
+    $r = mkt_call('mkt_route_mail', imap_build_message($raw));
+    $kind = (string)($r['kind'] ?? 'ignored'); $reason = (string)($r['reason'] ?? ''); $w = (int)($r['ws'] ?? 0);
     if ($kind === 'ignored' && $reason === 'duplicate') {
-      $st = mkt_db()->prepare('SELECT kind FROM mails WHERE id = ?'); $st->execute([(int)($r['mail_id'] ?? 0)]);
-      $kind = (string)($st->fetchColumn() ?: 'ignored');
+      // the earlier copy's kind is in the workspace the mail was routed to
+      mkt_ws_use($w);
+      try { $st = mkt_db()->prepare('SELECT kind FROM mails WHERE id = ?'); $st->execute([(int)($r['mail_id'] ?? 0)]); $kind = (string)($st->fetchColumn() ?: 'ignored'); }
+      finally { mkt_ws_use(0); }
     }
-    mkt_log("imap: uid $uid -> " . ($r['kind'] ?? '?') . " ($reason) mail #" . (int)($r['mail_id'] ?? 0));
+    mkt_log("imap: uid $uid -> w$w " . ($r['kind'] ?? '?') . " ($reason) mail #" . (int)($r['mail_id'] ?? 0));
     return in_array($kind, ['command', 'reply'], true) ? MKT_IMAP_PROCESSED : MKT_IMAP_IGNORED;
   } catch (InvalidArgumentException | ValueError $e) {
     mkt_log("imap: uid $uid rejected, moved to Ignored: " . mkt_err($e));
@@ -143,7 +145,7 @@ function imap_folder($client, string $name, array &$have) {
   return $have[$name] = $f;
 }
 
-// INBOX unseen -> mkt_ingest -> move to Processed / Ignored. Returns the number of messages handled.
+// INBOX unseen -> mkt_route_mail -> move to Processed / Ignored. Returns the number of messages handled.
 function imap_poll(): int {
   if (!class_exists('Webklex\PHPIMAP\ClientManager') && is_file(__DIR__ . '/../vendor/autoload.php')) require_once __DIR__ . '/../vendor/autoload.php';
   $cfg = imap_config();

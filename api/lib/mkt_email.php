@@ -9,10 +9,32 @@ function mkt_owner_emails(): array {
   return array_values(array_filter($all, fn($a) => $a !== '' && filter_var($a, FILTER_VALIDATE_EMAIL)));
 }
 
+// Who receives agent mail: the owner list for workspace 0; for a member only the workspace user's verified registered email.
+function mkt_notice_to(): array {
+  $w = mkt_ws_current();
+  if ($w === 0) return mkt_owner_emails();
+  $uid = mkt_ws_user($w);
+  if ($uid === null) return [];
+  $st = db()->prepare('SELECT email, verified_at FROM users WHERE id = ?'); $st->execute([$uid]); $u = $st->fetch();
+  if (!$u || $u['verified_at'] === null || !filter_var((string)$u['email'], FILTER_VALIDATE_EMAIL)) return [];
+  return [(string)$u['email']];
+}
+// From display name: fixed for workspace 0; "<brand> via Sunny AI" for a member, with no header-breaking characters.
+function mkt_mail_from_name(): string {
+  if (mkt_ws_current() === 0) return MKT_MAIL_NAME;
+  $n = trim((string)preg_replace('/\s+/u', ' ', str_replace(["\r", "\n", '"', '<', '>'], ' ', (string)mkt_brand()['name'])));
+  $n = trim(mb_substr($n, 0, 60));
+  return ($n === '' ? MKT_MAIL_NAME : $n) . ' via Sunny AI';
+}
+// Subject tag that routes a reply back to its version.
+function mkt_tag(int $cid, int $n): string { $w = mkt_ws_current(); return $w === 0 ? "[MA-{$cid}v{$n}]" : "[MA{$w}-{$cid}v{$n}]"; }
+// Approval link: workspace 0 keeps the original link; a member link names its workspace.
+function mkt_act_url(string $tok): string { $w = mkt_ws_current(); return $w === 0 ? MKT_ACT_URL . $tok : "https://thesunny.in/marketing-agent/act.html?w=$w&t=$tok"; }
+
 // Owner notices: clarification, approval hint, stale reply, budget, failure, confirmations. True when at least one owner got it.
 function send_notice(string $subject, string $text, ?int $campaign_id = null): bool {
   $sent = 0;
-  foreach (mkt_owner_emails() as $to) if (mail_send($to, $subject, $text, null, MKT_MAIL_NAME, MKT_MAIL_FROM)) $sent++;
+  foreach (mkt_notice_to() as $to) if (mail_send($to, $subject, $text, null, mkt_mail_from_name(), MKT_MAIL_FROM)) $sent++;
   mkt_event('notice', $subject, $campaign_id);
   return $sent > 0;
 }
@@ -36,7 +58,9 @@ function mkt_h(string $s): string { return htmlspecialchars($s, ENT_QUOTES | ENT
 // Builds [html, text] for the approval mail of a version.
 function mkt_approval_body(array $c, array $v, array $pieces, array $tok, bool $ignored): array {
   $h = 'mkt_h';
-  $media = MKT_MEDIA_URL . $c['media_key'] . '/';
+  $member = mkt_ws_current() !== 0; $brandName = $member ? trim((string)mkt_brand()['name']) : '';
+  if ($member && $brandName === '') $brandName = MKT_MAIL_NAME; // same fallback as mkt_mail_from_name
+  $media = mkt_ws_media_url_base() . $c['media_key'] . '/';
   $platforms = implode(', ', array_map(fn($p) => ucfirst(trim($p)), array_filter(explode(',', (string)$c['platforms']), fn($p) => trim($p) !== '')));
   $title = "{$c['name']} (v{$v['n']})";
   $links = [[$tok['approve'], 'APPROVE', '#1E6BFF'], [$tok['changes'], 'REQUEST CHANGES', '#7C5CFF'], [$tok['reject'], 'REJECT', '#0B1B3F']];
@@ -49,7 +73,7 @@ function mkt_approval_body(array $c, array $v, array $pieces, array $tok, bool $
     . '<body style="margin:0;padding:0;background:#f3f5fa;font-family:Arial,Helvetica,sans-serif;color:#0B1B3F">'
     . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f5fa"><tr><td align="center" style="padding:16px 8px">'
     . '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff">'
-    . '<tr><td bgcolor="#0B1B3F" style="background:#0B1B3F;color:#ffffff;padding:18px 20px;font-size:13px">AI Marketing Agent &middot; Content Ready for Approval'
+    . '<tr><td bgcolor="#0B1B3F" style="background:#0B1B3F;color:#ffffff;padding:18px 20px;font-size:13px">' . ($member ? $h($brandName) . ' · Content Ready for Approval' : 'AI Marketing Agent &middot; Content Ready for Approval')
     . '<div style="font-size:22px;font-weight:bold;margin-top:6px">' . $h($title) . '</div></td></tr>'
     . '<tr><td style="padding:16px 20px;font-size:14px;line-height:1.5">'
     . '<b>Objective:</b> ' . $h((string)$c['objective']) . '<br><b>Audience:</b> ' . $h((string)$c['audience'])
@@ -57,7 +81,7 @@ function mkt_approval_body(array $c, array $v, array $pieces, array $tok, bool $
     . ($changed ? '<br><b>What changed:</b> ' . $h((string)$v['summary']) : '')
     . ($ignored ? '<p style="margin:12px 0 0;padding:8px 10px;background:#fff6e0;color:#7a5200">' . $notice . '</p>' : '')
     . '</td></tr>';
-  $text = "AI Marketing Agent - Content Ready for Approval\n$title\n\nObjective: {$c['objective']}\nAudience: {$c['audience']}\nPlatforms: $platforms\nSources: $sources\nVersion: v{$v['n']}\n";
+  $text = ($member ? "$brandName - " : 'AI Marketing Agent - ') . "Content Ready for Approval\n$title\n\nObjective: {$c['objective']}\nAudience: {$c['audience']}\nPlatforms: $platforms\nSources: $sources\nVersion: v{$v['n']}\n";
   if ($changed) $text .= "What changed: {$v['summary']}\n";
   if ($ignored) $text .= "\n$notice\n";
 
@@ -85,11 +109,11 @@ function mkt_approval_body(array $c, array $v, array $pieces, array $tok, bool $
   $html .= '<tr><td style="padding:18px 20px;border-top:1px solid #e3e7f0"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">';
   foreach ($links as [$t, $lab, $col]) {
     $html .= '<tr><td align="center" style="padding:5px 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>'
-      . '<td align="center" bgcolor="' . $col . '" style="background:' . $col . ';border-radius:6px"><a href="' . MKT_ACT_URL . $h($t) . '" style="display:block;padding:14px 10px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none">' . $lab . '</a></td></tr></table></td></tr>';
+      . '<td align="center" bgcolor="' . $col . '" style="background:' . $col . ';border-radius:6px"><a href="' . $h(mkt_act_url($t)) . '" style="display:block;padding:14px 10px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none">' . $lab . '</a></td></tr></table></td></tr>';
   }
   $html .= '</table></td></tr><tr><td style="padding:14px 20px;font-size:12px;color:#556;background:#f3f5fa">' . $footer . '</td></tr></table></td></tr></table></body></html>';
   $text .= "\n";
-  foreach ($links as [$t, $lab]) $text .= "$lab: " . MKT_ACT_URL . $t . "\n";
+  foreach ($links as [$t, $lab]) $text .= "$lab: " . mkt_act_url($t) . "\n";
   $text .= "\n$footer\n";
   return [$html, $text];
 }
@@ -104,17 +128,17 @@ function send_approval(int $version_id): void {
     mkt_event('approval_skip', "v{$v['n']} not current or not rendering (status {$v['status']})", (int)$v['campaign_id']);
     return;
   }
-  $owners = mkt_owner_emails();
-  if (!$owners) { mkt_event('approval_fail', "v{$v['n']}: no owner email configured", (int)$c['id']); throw new RuntimeException('send_approval: no owner email'); }
+  $owners = mkt_notice_to();
+  if (!$owners) { mkt_event('approval_fail', "v{$v['n']}: no recipient email available", (int)$c['id']); throw new RuntimeException('send_approval: no owner email'); }
   $st = $db->prepare('SELECT * FROM pieces WHERE version_id = ? ORDER BY slot_at, id'); $st->execute([$version_id]); $pieces = $st->fetchAll();
   $st = $db->prepare('SELECT COALESCE(MAX(attachments_ignored), 0) FROM mails WHERE campaign_id = ?'); $st->execute([$c['id']]);
   $ignored = (int)$st->fetchColumn() > 0;
   $tok = act_issue($version_id);
   [$html, $text] = mkt_approval_body($c, $v, $pieces, $tok, $ignored);
-  $subject = "AI Marketing Agent – Content Ready for Approval [MA-{$c['id']}v{$v['n']}]";
+  $subject = 'AI Marketing Agent – Content Ready for Approval ' . mkt_tag((int)$c['id'], (int)$v['n']);
   $first = null;
   foreach ($owners as $to) {
-    $id = mail_send_html($to, $subject, $html, $text, ['from' => MKT_MAIL_FROM, 'from_name' => MKT_MAIL_NAME]);
+    $id = mail_send_html($to, $subject, $html, $text, ['from' => MKT_MAIL_FROM, 'from_name' => mkt_mail_from_name()]);
     if ($id !== null && $first === null) $first = $id;
   }
   if ($first === null) { mkt_event('approval_fail', "v{$v['n']}: every send failed", (int)$c['id']); throw new RuntimeException('send_approval: all sends failed'); }
@@ -145,9 +169,10 @@ function send_publish_summary(int $campaign_id): void {
   $n = (int)$c['current_version'];
   $posted = count(array_filter($rows, fn($r) => $r['status'] === 'posted'));
   $done = count(array_filter($rows, fn($r) => in_array($r['status'], ['posted', 'by_hand'], true)));
-  $word = $done === count($rows) ? 'Posted' : ($posted > 0 ? 'Partly posted' : 'Not posted');
-  $subject = "AI Marketing Agent – $word: {$c['name']} [MA-{$c['id']}v{$n}]";
-  $text = "Posting finished for {$c['name']}.\n\n";
+  $word = mkt_ws_current() > 0 ? 'Ready to post by hand' // M4: member rows are all by_hand, nothing was posted
+    : ($done === count($rows) ? 'Posted' : ($posted > 0 ? 'Partly posted' : 'Not posted'));
+  $subject = "AI Marketing Agent – $word: {$c['name']} " . mkt_tag((int)$c['id'], $n);
+  $text = (mkt_ws_current() > 0 ? "Your pieces for {$c['name']} are ready to post by hand." : "Posting finished for {$c['name']}.") . "\n\n";
   $html = '<h2 style="margin:0 0 12px">' . $word . ': ' . mkt_h($c['name']) . '</h2><ul style="padding-left:18px">';
   $hand = [];
   foreach ($rows as $r) {
@@ -175,7 +200,7 @@ function send_publish_summary(int $campaign_id): void {
     $html .= '</ul>';
   }
   $sent = 0;
-  foreach (mkt_owner_emails() as $to) if (mail_send_html($to, $subject, $html, $text, ['from' => MKT_MAIL_FROM, 'from_name' => MKT_MAIL_NAME]) !== null) $sent++;
+  foreach (mkt_notice_to() as $to) if (mail_send_html($to, $subject, $html, $text, ['from' => MKT_MAIL_FROM, 'from_name' => mkt_mail_from_name()]) !== null) $sent++;
   if (!$sent) { mkt_event('publish_summary_fail', 'no summary mail could be sent', $campaign_id); return; }
   mkt_db()->prepare('UPDATE campaigns SET publish_summary_at = ? WHERE id = ? AND publish_summary_at IS NULL')->execute([now(), $campaign_id]);
   mkt_event('publish_summary', 'summary sent', $campaign_id);

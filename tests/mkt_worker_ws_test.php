@@ -39,7 +39,7 @@ function test_member_job_kind_guard() {
   $f = wws_app_db([1 => 'active']);
   $calls = wws_fake();
   try {
-    mkt_ws_use(1); $id = job_add('make_brief', ['mail_id' => 1]); mkt_ws_use(0);
+    mkt_ws_use(1); $id = job_add('publish', ['pub_id' => 1]); mkt_ws_use(0);
     mkt_worker_round();
     assert_eq(0, count($calls), 'dispatch never called');
     mkt_ws_use(1);
@@ -143,5 +143,65 @@ function test_member_kb_refresh_dispatches_kb_refresh_ws_only() {
     foreach ($calls as [$fn, $w]) if ($w > 0) assert_true(!in_array($fn, ['kb_refresh', 'kb_from_app'], true), "$fn called for ws$w");
     mkt_ws_use(1);
     assert_eq('done', mkt_db()->query("SELECT status FROM jobs WHERE kind = 'kb_refresh'")->fetchColumn());
+  } finally { wws_done($f); }
+}
+
+// ---------- M4 Task 4: the member pipeline runs on credits ----------
+// e2e_setup + member A (a@acme.example, verified) with workspace "Acme Tools" and the trial grant. Leaves workspace 0 selected.
+function mwp_setup(): array {
+  e2e_setup();
+  $m = mkt_test_member('a@acme.example'); $w = mkt_ws_create($m['id'], 'Acme Tools');
+  mkt_credit_tick($m['id']);
+  mkt_ws_use($w); mkt_setting_set('brand_name', 'Acme Tools'); mkt_ws_use(0);
+  $GLOBALS['TS_MAIL_FAKE'] = [];
+  return [$m, $w];
+}
+// Claims and runs jobs of the current workspace until none is due. Returns [kind, ok] per job.
+function mwp_run(): array {
+  $out = [];
+  for ($i = 0; $i < 100 && ($j = job_claim()); $i++) $out[] = [$j['kind'], mkt_run_job($j)];
+  return $out;
+}
+
+function test_member_command_end_to_end() {
+  [$m, $w] = mwp_setup();
+  try {
+    e2e_fake_ai(['brief' => plan_brief(), 'campaign' => ['pieces' => [plan_piece('ig_post'), plan_piece('fb_post')]]]);
+    $r = mkt_route_mail(rt_mail(['subject' => 'Diwali campaign', 'text' => 'Make a Diwali campaign on Instagram and Facebook']));
+    assert_eq($w, $r['ws']); assert_eq('command', $r['kind']);
+    mkt_ws_use($w);
+    $ran = mwp_run();
+    assert_eq([['make_brief', true], ['render_piece', true], ['render_piece', true], ['send_approval', true]], $ran);
+    $cid = (int)mkt_db()->query('SELECT id FROM campaigns')->fetchColumn();
+    assert_true($cid > 0, 'ws1 campaign');
+    assert_eq('sent', mkt_db()->query("SELECT status FROM versions WHERE campaign_id = $cid AND n = 1")->fetchColumn());
+    $appr = array_values(array_filter($GLOBALS['TS_MAIL_FAKE'], fn($x) => str_contains($x[1], 'Content Ready for Approval')));
+    assert_eq(1, count($appr), 'one approval mail');
+    assert_eq('a@acme.example', $appr[0][0]);
+    assert_true(str_contains($appr[0][1], "[MA$w-{$cid}v1]"), $appr[0][1]);
+    $sp = db()->query("SELECT ref, usage FROM credit_ledger WHERE user_id = {$m['id']} AND kind = 'spend' AND usage IS NOT NULL")->fetchAll();
+    assert_true(count($sp) > 0, 'spend rows with usage');
+    foreach ($sp as $row) assert_true(str_starts_with($row['ref'], "job:w$w:"), $row['ref']);
+    mkt_ws_use(0);
+    assert_eq(0, (int)mkt_db()->query('SELECT COUNT(*) FROM campaigns')->fetchColumn(), 'ws0 has no campaign');
+  } finally { e2e_cleanup(); mkt_ws_use(0); }
+}
+
+function test_member_publish_still_refused() {
+  $f = wws_app_db([1 => 'active']);
+  $calls = wws_fake();
+  try {
+    mkt_ws_use(1); $id = job_add('publish', ['pub_id' => 1]); mkt_ws_use(0);
+    mkt_worker_round();
+    assert_eq(0, count($calls), 'dispatch never called');
+    mkt_ws_use(1);
+    $r = mkt_db()->query("SELECT status, error FROM jobs WHERE id = $id")->fetch();
+    assert_eq('failed', $r['status']);
+    assert_eq('not available for member workspaces yet', $r['error']);
+    foreach (['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise'] as $k) assert_true(mkt_member_job_allowed(['kind' => $k]), $k);
+    foreach (['publish', 'social_import', 'notify_fail'] as $k) assert_true(!mkt_member_job_allowed(['kind' => $k]), $k);
+    $GLOBALS['MKT_MEMBER_KINDS_TEST'] = ['publish'];
+    assert_true(!mkt_member_job_allowed(['kind' => 'publish']), 'no test hook any more');
+    unset($GLOBALS['MKT_MEMBER_KINDS_TEST']);
   } finally { wws_done($f); }
 }

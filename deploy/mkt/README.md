@@ -117,3 +117,31 @@ Owner-facing setup (Meta App, Google OAuth, Settings → Connections) is in `dep
 
 ### Rollback
 Restore the previous code (same order as deploy). The new tables and columns are simply ignored by the old code.
+
+## M4 (member campaigns and mail) — operator notes
+- No new containers, no nginx change and no Mailcow change. Members get a Campaigns tab (new-campaign form, request list, versions, approve or request changes) on `/marketing-agent/dashboard/` (`mkt.js?v=21.8`; `mkt-act.js?v=21.1`). Workspace 0 (the owner) is unchanged.
+- Mail is still read once, in workspace 0. The worker routes each verified sender to their own workspace and sends approval mail to the member's registered, verified address, from `<brand> via Sunny AI`, with subject tag `[MA<w>-<cid>v<n>]` and act links `act.html?w=<w>&t=<token>`.
+- Member APPROVE ends in "post by hand" (publishing to member accounts is M5). All AI work is paid from the member's credits.
+
+### Deploy order (M4)
+Same as M2: back up `data/app.sqlite`, `data/marketing.sqlite` and `data/mkt/`; sync `api/`, `www/`, `mkt-src/worker/`, copy compose and `php/Dockerfile` with `cp`; then in the same step `docker compose build php mkt && docker compose up -d php web mkt` (the worker image bakes `run.php`, so it must be rebuilt together with the `api/lib` sync). Then check that `docker logs thesunny-mkt` shows worker rounds without PHP fatals.
+
+### Pre-deploy check (M4)
+Paid credits and plan limits follow the `marketing-agent` row in `subscriptions`. List paying marketing users who have no active row (these would be treated as Free/trial); fix each by extending or re-granting their plan in the admin before deploying. Run against `data/app.sqlite`:
+```sql
+SELECT DISTINCT u.id, u.email, p.plan_id
+FROM payments p JOIN plans pl ON pl.id = p.plan_id JOIN users u ON u.id = p.user_id
+WHERE p.status = 'paid' AND pl.projects_json LIKE '%"marketing-agent"%'
+  AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.project_slug = 'marketing-agent'
+                  AND s.status = 'active' AND s.ends > CAST(strftime('%s','now') AS INTEGER) AND s.plan_id IS NOT NULL);
+```
+An empty result means nothing to fix.
+
+### Live checks
+1. A member mail sent from Gmail (with DKIM) is routed to that member's workspace: the request shows in their Campaigns tab and the approval mail arrives at their registered address.
+2. A spoofed From (sent without DKIM) is dropped with no reply.
+3. The approval link with `w=` works, and the same token with a different `w` says "This link is not valid."
+4. The owner flow is re-tested once (mail command, approval mail, approval link).
+
+### Rollback
+Restore the previous code (same order as deploy).

@@ -242,3 +242,171 @@ function test_local_submit_can_be_switched_off() {
   mkt_test_setup(); mkt_setting_set('trust_local_submit', '0');
   assert_eq('no_auth', mkt_ingest(mkt_test_mail(['headers' => mkt_test_local_hdrs()]))['reason']);
 }
+
+// ---------- M4 Task 3: inbound mail routing per workspace ----------
+const RT_AR = 'mail.thesunny.in; dkim=pass header.d=acme.example; dmarc=pass header.from=acme.example';
+function rt_mail(array $o = []): array { return mkt_test_mail($o + ['from' => 'a@acme.example', 'headers' => ['authentication-results' => [RT_AR]]]); }
+// Workspace 0 with owner_emails, member A (a@acme.example, verified) with workspace "Acme Tools". Leaves workspace 0 selected.
+function rt_setup(array $limits = []): array {
+  mkt_test_setup(); mkt_setting_set('owner_emails', 'owner@example.com,owner@example.in');
+  $m = mkt_test_member('a@acme.example');
+  if ($limits) mkt_test_plan($m['id'], $limits);
+  $w = mkt_ws_create($m['id'], 'Acme Tools');
+  mkt_ws_use(0); $GLOBALS['TS_MAIL_FAKE'] = [];
+  return [$m, $w];
+}
+// Runs $fn inside workspace $w and returns to workspace 0.
+function rt_in(int $w, callable $fn) { mkt_ws_use($w); try { return $fn(); } finally { mkt_ws_use(0); } }
+function rt_count(int $w, string $sql): int { return (int)rt_in($w, fn() => mkt_db()->query($sql)->fetchColumn()); }
+
+function test_member_mail_routes_to_own_workspace() {
+  [, $w] = rt_setup();
+  assert_eq(1, $w);
+  $ws0 = rt_count(0, 'SELECT COUNT(*) FROM mails');
+  $r = mkt_route_mail(rt_mail());
+  assert_eq(1, $r['ws']); assert_eq('command', $r['kind']); assert_eq('ok', $r['reason']);
+  assert_eq(1, rt_count(1, 'SELECT COUNT(*) FROM mails'));
+  assert_eq(1, rt_count(1, "SELECT COUNT(*) FROM jobs WHERE kind = 'make_brief'"));
+  assert_eq('a@acme.example', rt_in(1, fn() => mkt_db()->query('SELECT from_addr FROM mails')->fetchColumn()));
+  assert_eq($ws0, rt_count(0, 'SELECT COUNT(*) FROM mails'), 'no new ws0 mails row');
+  assert_eq(0, rt_count(0, 'SELECT COUNT(*) FROM jobs'));
+  assert_eq(0, mkt_ws_current(), 'ends in workspace 0');
+}
+function test_member_mail_dmarc_fail_dropped() {
+  rt_setup();
+  $r = mkt_route_mail(rt_mail(['headers' => ['authentication-results' => ['mail.thesunny.in; dkim=pass header.d=acme.example; dmarc=fail header.from=acme.example']]]));
+  assert_eq(1, $r['ws']); assert_eq('ignored', $r['kind']); assert_eq('no_auth', $r['reason']);
+  assert_eq('no_auth', rt_in(1, fn() => mkt_db()->query('SELECT reason FROM mails')->fetchColumn()), 'row in ws1');
+  assert_eq(0, rt_count(1, 'SELECT COUNT(*) FROM jobs'));
+  assert_eq([], $GLOBALS['TS_MAIL_FAKE']);
+  assert_eq(0, mkt_ws_current());
+}
+function test_member_mail_dkim_other_domain_dropped() {
+  rt_setup();
+  $r = mkt_route_mail(rt_mail(['headers' => ['authentication-results' => ['mail.thesunny.in; dkim=pass header.d=evil.example']]]));
+  assert_eq(1, $r['ws']); assert_eq('no_auth', $r['reason']);
+  assert_eq(0, rt_count(1, 'SELECT COUNT(*) FROM jobs'));
+}
+function test_member_local_submit_not_trusted() {
+  rt_setup();
+  // the owner fixture passes in ws0 ...
+  assert_eq('command', mkt_route_mail(mkt_test_mail(['from' => 'owner@example.com', 'headers' => mkt_test_local_hdrs()]))['kind']);
+  // ... the same headers with A's address do not
+  $r = mkt_route_mail(rt_mail(['headers' => mkt_test_local_hdrs('a@acme.example')]));
+  assert_eq(1, $r['ws']); assert_eq('no_auth', $r['reason']);
+  assert_eq(0, rt_count(1, 'SELECT COUNT(*) FROM jobs'));
+}
+function test_display_name_address_not_used() {
+  rt_setup();
+  $r = mkt_route_mail(rt_mail(['from' => '"owner@example.in" <a@acme.example>']));
+  assert_eq(1, $r['ws']); assert_eq('command', $r['kind']);
+  assert_eq(0, rt_count(0, 'SELECT COUNT(*) FROM jobs'));
+  // and the reverse: a member address in the display name does not route an owner-domain stranger to the member
+  $r2 = mkt_route_mail(mkt_test_mail(['from' => '"a@acme.example" <stranger@evil.example>', 'headers' => ['authentication-results' => ['mail.thesunny.in; dmarc=pass header.from=evil.example']]]));
+  assert_eq(0, $r2['ws']); assert_eq('not_owner', $r2['reason']);
+  assert_eq(1, rt_count(1, 'SELECT COUNT(*) FROM mails'));
+}
+function test_owner_address_wins_over_member() {
+  mkt_test_setup(); mkt_setting_set('owner_emails', 'owner@example.com');
+  $m = mkt_test_member('owner@example.com'); mkt_ws_create($m['id'], 'Owner Co'); mkt_ws_use(0);
+  $r = mkt_route_mail(mkt_test_mail());
+  assert_eq(0, $r['ws']); assert_eq('command', $r['kind']);
+  assert_eq(1, rt_count(0, "SELECT COUNT(*) FROM jobs WHERE kind = 'make_brief'"));
+  assert_eq(0, rt_count(1, 'SELECT COUNT(*) FROM mails'));
+}
+function test_unknown_sender_stays_ws0_not_owner() {
+  rt_setup();
+  $r = mkt_route_mail(mkt_test_mail(['from' => 'stranger@evil.example', 'headers' => ['authentication-results' => ['mail.thesunny.in; dmarc=pass header.from=evil.example']]]));
+  assert_eq(0, $r['ws']); assert_eq('ignored', $r['kind']); assert_eq('not_owner', $r['reason']);
+  assert_eq('not_owner', rt_in(0, fn() => mkt_db()->query('SELECT reason FROM mails')->fetchColumn()));
+  assert_eq(0, rt_count(1, 'SELECT COUNT(*) FROM mails'));
+  // an empty / refused From also stays in ws0
+  assert_eq(0, mkt_route_mail(mkt_test_mail(['from' => 'a@acme.example, x@y.example']))['ws']);
+}
+function test_unverified_member_not_routed() {
+  [$m] = rt_setup();
+  db()->prepare('UPDATE users SET verified_at = NULL WHERE id = ?')->execute([$m['id']]);
+  $r = mkt_route_mail(rt_mail());
+  assert_eq(0, $r['ws']); assert_eq('not_owner', $r['reason']);
+  assert_eq(0, rt_count(1, 'SELECT COUNT(*) FROM mails'));
+  // a blocked member is not routed either
+  db()->prepare('UPDATE users SET verified_at = 1, blocked = 1 WHERE id = ?')->execute([$m['id']]);
+  assert_eq(0, mkt_route_mail(rt_mail())['ws']);
+}
+function test_member_brand_subject_picks_workspace() {
+  [$m] = rt_setup(['mkt_max_brands' => 2]);
+  $w2 = mkt_ws_create($m['id'], 'Bolt Bikes'); mkt_ws_use(0);
+  assert_eq(2, $w2);
+  $r = mkt_route_mail(rt_mail(['subject' => '[ bolt bikes ] Diwali post']));
+  assert_eq(2, $r['ws']); assert_eq('command', $r['kind']);
+  assert_eq(1, rt_count(2, "SELECT COUNT(*) FROM jobs WHERE kind = 'make_brief'"));
+  $r2 = mkt_route_mail(rt_mail(['subject' => 'Diwali post']));
+  assert_eq(1, $r2['ws']);
+  $r3 = mkt_route_mail(rt_mail(['subject' => '[Other Brand] Diwali post']));
+  assert_eq(1, $r3['ws'], 'unknown brand part: lowest workspace');
+  // a deleted workspace is never chosen, also not by its name
+  db()->exec("UPDATE mkt_workspaces SET status = 'deleted' WHERE id = 2");
+  assert_eq(1, mkt_route_mail(rt_mail(['subject' => '[Bolt Bikes] again']))['ws']);
+}
+function test_member_reply_tag_routes_by_ws() {
+  [$m] = rt_setup(['mkt_max_brands' => 2]);
+  $w2 = mkt_ws_create($m['id'], 'Bolt Bikes');
+  rt_in($w2, function () {
+    mkt_db()->exec("INSERT INTO campaigns (id, name, status, current_version, created_at) VALUES (1, 'C', 'draft', 1, 1)");
+    mkt_db()->exec("INSERT INTO versions (id, campaign_id, n, status) VALUES (10, 1, 1, 'sent')");
+  });
+  $r = mkt_route_mail(rt_mail(['subject' => 'Re: x [MA2-1v1]']));
+  assert_eq(2, $r['ws']); assert_eq('reply', $r['kind']);
+  assert_eq(['mail_id' => $r['mail_id'], 'version_id' => 10], json_decode((string)rt_in(2, fn() => mkt_db()->query("SELECT payload_json FROM jobs WHERE kind = 'reply'")->fetchColumn()), true));
+  // an owner-style tag in a member mail does not resolve
+  $r2 = mkt_route_mail(rt_mail(['subject' => 'Re: x [MA-1v1] [Bolt Bikes]']));
+  assert_eq(2, $r2['ws']); assert_eq('ignored', $r2['kind']); assert_eq('unknown_version', $r2['reason']);
+  assert_eq(0, mkt_ws_current());
+}
+function test_member_tag_of_foreign_ws_not_used() {
+  rt_setup();
+  signed_up_verified('b@bolt.example'); $b = user_by_email('b@bolt.example');
+  db()->prepare("INSERT INTO mkt_workspaces (id, user_id, name, created_at) VALUES (9, ?, 'Bolt Bikes', 1)")->execute([$b['id']]);
+  $r = mkt_route_mail(rt_mail(['subject' => 'Re: x [MA9-1v1]']));
+  assert_eq(1, $r['ws']); assert_eq('ignored', $r['kind']); assert_eq('unknown_version', $r['reason']);
+  assert_true(!file_exists(mkt_ws_dir() . '/w9.sqlite'), 'nothing written in ws9');
+  // B's brand name in A's subject does not pick B's workspace either
+  assert_eq(1, mkt_route_mail(rt_mail(['subject' => '[Bolt Bikes] post']))['ws']);
+  assert_true(!file_exists(mkt_ws_dir() . '/w9.sqlite'), 'still nothing in ws9');
+}
+function test_member_command_cap_shared_with_dashboard() {
+  rt_setup();
+  $ins = function (int $n, int $from) { rt_in(1, function () use ($n, $from) {
+    $st = mkt_db()->prepare("INSERT INTO mails (message_id, from_addr, subject, received, auth_result, status, kind, text, reason) VALUES (?, 'a@acme.example', 's', ?, ?, 'new', 'command', 't', 'ok')");
+    for ($i = 0; $i < $n; $i++) $st->execute(["<old" . ($from + $i) . "@x>", now() - 100, ($from + $i) < 5 ? 'dashboard' : 'x']);
+  }); };
+  $ins(15, 0);
+  assert_eq('command', mkt_route_mail(rt_mail())['kind'], 'the owner cap of 10 does not apply to members');
+  $ins(4, 15);
+  assert_eq(20, rt_count(1, "SELECT COUNT(*) FROM mails WHERE kind = 'command'"));
+  assert_eq(5, rt_count(1, "SELECT COUNT(*) FROM mails WHERE auth_result = 'dashboard'"));
+  $r = mkt_route_mail(rt_mail());
+  assert_eq(1, $r['ws']); assert_eq('ignored', $r['kind']); assert_eq('rate', $r['reason']);
+  assert_eq(MKT_MEMBER_CMD_PER_DAY, 20);
+}
+function test_owner_cap_still_10() {
+  mkt_test_setup();
+  for ($i = 0; $i < 10; $i++) assert_eq('command', mkt_route_mail(mkt_test_mail())['kind']);
+  $r = mkt_route_mail(mkt_test_mail());
+  assert_eq(0, $r['ws']); assert_eq('rate', $r['reason']); assert_eq(10, mkt_test_jobs());
+}
+function test_member_read_only_mail_ignored() {
+  [$m, $w] = rt_setup();
+  db()->exec("UPDATE mkt_workspaces SET status = 'suspended' WHERE id = $w");
+  $r = mkt_route_mail(rt_mail());
+  assert_eq(1, $r['ws']); assert_eq('ignored', $r['kind']); assert_eq('read_only', $r['reason']);
+  assert_eq(0, rt_count(1, 'SELECT COUNT(*) FROM jobs'));
+  assert_eq([], $GLOBALS['TS_MAIL_FAKE']);
+  assert_true(mkt_member_read_only($m['id'], $w));
+  db()->exec("UPDATE mkt_workspaces SET status = 'active' WHERE id = $w");
+  assert_true(!mkt_member_read_only($m['id'], $w));
+  // an expired plan with no purchased credits is read-only too (the M3 guard rule)
+  db()->prepare('UPDATE users SET trial_ends = ? WHERE id = ?')->execute([now() - 10, $m['id']]);
+  assert_true(mkt_member_read_only($m['id'], $w));
+  assert_eq('read_only', mkt_route_mail(rt_mail())['reason']);
+}

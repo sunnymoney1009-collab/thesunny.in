@@ -2,13 +2,15 @@
 (function () {
   const $ = s => document.querySelector(s);
   if (!$('#mkt-act')) return;
-  const tok = new URLSearchParams(location.search).get('t') || '';
+  const qs = new URLSearchParams(location.search);
+  const tok = qs.get('t') || '';
+  const ws = qs.get('w'); // member links name their workspace; owner links have none
   const msg = $('#mkt-msg'), sum = $('#mkt-sum'), form = $('#mkt-form'), btn = $('#mkt-go'), note = $('#mkt-note');
   let action = '', busy = false;
   const say = t => { msg.textContent = t; };
   const labels = { approve: 'Approve', changes: 'Send change request', reject: 'Reject' };
   if (!tok) { say('This link is not valid.'); return; }
-  fetch('/api/mkt/act?t=' + encodeURIComponent(tok), { headers: { Accept: 'application/json' } })
+  fetch('/api/mkt/act?' + (ws !== null ? 'w=' + encodeURIComponent(ws) + '&' : '') + 't=' + encodeURIComponent(tok), { headers: { Accept: 'application/json' } })
     .then(r => r.json()).then(d => {
       say(d.message || 'Something went wrong.');
       if (!d.ok || d.state !== 'ready') return;
@@ -23,7 +25,7 @@
   btn.addEventListener('click', () => {
     if (busy) return;
     busy = true; btn.disabled = true;
-    fetch('/api/mkt/act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: tok, note: action === 'approve' ? '' : note.value }) })
+    fetch('/api/mkt/act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign(ws !== null ? { w: ws } : {}, { t: tok, note: action === 'approve' ? '' : note.value })) })
       .then(r => r.json()).then(d => {
         say(d.message || 'Done.');
         if (d.ok || d.state !== 'ready') { form.hidden = true; sum.hidden = true; } else { busy = false; btn.disabled = false; }

@@ -206,3 +206,14 @@ function test_mydata_exif_orientation_parser_never_throws() {
   for ($i = 4; $i < 40; $i++) mydata_jpeg_orientation(substr($good, 0, $i)); // truncated anywhere: no warning, no throw
   assert_eq(1, mydata_jpeg_orientation(random_bytes(64)));
 }
+
+// M4 Task 4: deleting the file that is the brand logo clears the brand_logo setting.
+function test_brand_logo_cleared_on_file_delete() {
+  mdw_member();
+  $a = mdw_store(mydata_png(), 'a.png'); $b = mdw_store(mydata_png(), 'b.png');
+  mkt_setting_set('brand_logo', (string)$a['id']);
+  assert_true(mkt_mcall('POST /api/mkt/my/mydata-file-delete', ['type' => 'file', 'id' => $b['id']])['ok']);
+  assert_eq((string)$a['id'], mkt_setting('brand_logo'), 'other file leaves it');
+  assert_true(mkt_mcall('POST /api/mkt/my/mydata-file-delete', ['type' => 'file', 'id' => $a['id']])['ok']);
+  assert_eq('', mkt_setting('brand_logo'));
+}

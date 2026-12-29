@@ -47,10 +47,24 @@ function mkt_member_guard(bool $post, bool $need_ws = true): array {
   if ($row) $ws = $row['id'];
   elseif ($need_ws) json_out(['ok' => false, 'need' => 'onboarding'], 409);
   try { mkt_credit_tick((int)$u['id']); } catch (Throwable $e) { error_log('mkt credit tick: ' . $e->getMessage()); }
-  // Expired plans stay writable while purchased credits remain (spec 6.2, decision 2b).
-  $ro = ($row && $row['status'] === 'suspended') || ($acc['state'] === 'expired' && mkt_balance((int)$u['id'])['paid'] <= 0);
+  $ro = mkt_member_read_only((int)$u['id'], (int)($ws ?? 0));
   if ($ws !== null) mkt_ws_use($ws);
   return ['user' => $u, 'ws' => $ws, 'read_only' => $ro, 'access' => $acc];
+}
+
+// Read-only rule for a member and workspace (w = 0: no workspace yet): a workspace that is not active, or an expired
+// plan with no purchased credits left. Expired plans stay writable while purchased credits remain (spec 6.2, decision 2b).
+// Access states other than trial / active / expired (the guard refuses those) are read-only too.
+function mkt_member_read_only(int $uid, int $w): bool {
+  $st = db()->prepare('SELECT * FROM users WHERE id = ?'); $st->execute([$uid]); $u = $st->fetch();
+  if (!$u) return true;
+  if ($w > 0) {
+    $st = db()->prepare('SELECT status FROM mkt_workspaces WHERE id = ? AND user_id = ?'); $st->execute([$w, $uid]);
+    if ($st->fetchColumn() !== 'active') return true;
+  }
+  $acc = project_access($u, 'marketing-agent');
+  if (!in_array($acc['state'], ['trial', 'active', 'expired'], true)) return true;
+  return $acc['state'] === 'expired' && mkt_balance($uid)['paid'] <= 0;
 }
 
 function mkt_member_route(callable $fn, bool $post, bool $need_ws = true, bool $write = true): callable {
@@ -151,6 +165,8 @@ function mkt_member_get_routes(): array {
     '/api/mkt/my/kb' => mkt_member_route('mkt_member_kb_list', false),
     '/api/mkt/my/mydata' => mkt_member_route('mkt_member_mydata_list', false),
     '/api/mkt/my/mydata-file' => mkt_member_route('mkt_member_mydata_file', false),
+    '/api/mkt/my/campaigns' => mkt_member_route('mkt_member_campaigns', false), '/api/mkt/my/campaign' => mkt_member_route('mkt_member_campaign', false),
+    '/api/mkt/my/pack' => mkt_member_route('mkt_member_pack', false),
   ];
 }
 function mkt_member_credits_order(array $g): array {
@@ -180,11 +196,119 @@ function mkt_member_credits_verify(array $g): array {
 }
 
 function mkt_member_post_routes(): array {
-  return ['/api/mkt/my/onboard' => mkt_member_route('mkt_member_onboard', true, false), '/api/mkt/my/brand' => mkt_member_route('mkt_member_brand_save', true),
+  return ['/api/mkt/my/campaign-new' => mkt_member_route('mkt_member_campaign_new', true), '/api/mkt/my/decide' => mkt_member_route('mkt_member_decide', true),
+    '/api/mkt/my/job-retry' => mkt_member_route('mkt_member_job_retry', true),
+    '/api/mkt/my/onboard' => mkt_member_route('mkt_member_onboard', true, false), '/api/mkt/my/brand' => mkt_member_route('mkt_member_brand_save', true),
     '/api/mkt/my/website-add' => mkt_member_route('mkt_member_site_add', true), '/api/mkt/my/website-verify' => mkt_member_route('mkt_member_site_verify', true),
     '/api/mkt/my/website-delete' => mkt_member_route('mkt_member_site_delete', true),
     '/api/mkt/my/kb-refresh' => mkt_member_route('mkt_member_kb_refresh', true),
     '/api/mkt/my/mydata-note' => mkt_member_route('mkt_member_mydata_note', true), '/api/mkt/my/mydata-note-delete' => mkt_member_route('mkt_member_mydata_note_delete', true),
     '/api/mkt/my/mydata-upload' => mkt_member_route('mkt_member_mydata_upload', true), '/api/mkt/my/mydata-file-delete' => mkt_member_route('mkt_member_mydata_file_delete', true),
     '/api/mkt/my/credits-order' => mkt_member_route('mkt_member_credits_order', true, true, false), '/api/mkt/my/credits-verify' => mkt_member_route('mkt_member_credits_verify', true, true, false)];
+}
+
+// ---------- campaigns (M4): list, detail, pack, new, decide, retry, request list ----------
+
+const MKT_MEMBER_REFUSED = [
+  'no_auth' => 'We could not confirm this mail came from you (DKIM/DMARC). Send it from your registered address, or use New campaign here.',
+  'rate' => 'Daily limit of 20 campaigns reached.', 'reply_cap' => 'Daily limit of 20 replies reached.',
+  'read_only' => 'Your workspace is read-only.', 'unknown_version' => 'This reply did not match a campaign.'];
+
+function mkt_member_out_of_credits(string $err): bool { return str_starts_with($err, 'Out of credits') || str_starts_with($err, 'Video limit'); }
+
+// The last 50 commands and refused mails of the current workspace, each with a state the dashboard can show.
+function mkt_member_requests(): array {
+  $in = "'" . implode("','", array_keys(MKT_MEMBER_REFUSED)) . "'";
+  $rows = mkt_db()->query("SELECT id, subject, received, auth_result, campaign_id, kind, reason, status FROM mails
+    WHERE kind = 'command' OR (kind = 'ignored' AND reason IN ($in)) ORDER BY id DESC LIMIT 50")->fetchAll();
+  $job = mkt_db()->prepare("SELECT id, status, error FROM jobs WHERE kind = 'make_brief' AND json_extract(payload_json, '$.mail_id') = CAST(? AS INTEGER) ORDER BY id DESC LIMIT 1");
+  $out = [];
+  foreach ($rows as $m) {
+    $r = ['id' => (int)$m['id'], 'subject' => (string)$m['subject'], 'received' => (int)$m['received'], 'source' => $m['auth_result'] === 'dashboard' ? 'dashboard' : 'mail',
+      'campaign_id' => $m['campaign_id'] === null ? null : (int)$m['campaign_id']];
+    if ($m['kind'] === 'ignored') { $r['state'] = 'refused'; $r['message'] = MKT_MEMBER_REFUSED[$m['reason']]; }
+    elseif ($r['campaign_id'] !== null) { $r['state'] = 'done'; $r['message'] = ''; }
+    else {
+      $job->execute([(int)$m['id']]); $j = $job->fetch();
+      if ($j && $j['status'] === 'failed') {
+        $err = (string)$j['error'];
+        $r += ['state' => 'failed', 'message' => $err, 'job_id' => (int)$j['id'], 'out_of_credits' => mkt_member_out_of_credits($err)];
+      } elseif ($j && $j['status'] === 'done' && $m['status'] === 'clarify') {
+        $r['state'] = 'clarify'; $r['message'] = 'The agent needs one more detail; we mailed you the question. Start a new campaign with that detail added.';
+      } elseif ($j && $j['status'] === 'done') { $r['state'] = 'done'; $r['message'] = ''; }
+      else { $r['state'] = 'working'; $r['message'] = ''; }
+    }
+    $out[] = $r;
+  }
+  return $out;
+}
+
+function mkt_member_campaigns(array $g): array {
+  $r = mkt_campaigns((string)($_GET['status'] ?? ''));
+  foreach ($r['campaigns'] as &$c) unset($c['budget_used']);
+  unset($c);
+  return $r + ['requests' => mkt_member_requests()];
+}
+
+// Failed render_piece / send_approval / revise / reply jobs that belong to this campaign.
+function mkt_member_stopped(int $cid): array {
+  $db = mkt_db();
+  $vs = $db->prepare('SELECT id FROM versions WHERE campaign_id = ?'); $vs->execute([$cid]);
+  $vids = array_map('intval', $vs->fetchAll(PDO::FETCH_COLUMN));
+  $ps = $db->prepare('SELECT p.id FROM pieces p JOIN versions v ON v.id = p.version_id WHERE v.campaign_id = ?'); $ps->execute([$cid]);
+  $pids = array_map('intval', $ps->fetchAll(PDO::FETCH_COLUMN));
+  $out = [];
+  foreach ($db->query("SELECT id, kind, payload_json, error FROM jobs WHERE status = 'failed' AND kind IN ('render_piece','send_approval','revise','reply') ORDER BY id")->fetchAll() as $j) {
+    $p = json_decode((string)$j['payload_json'], true); $p = is_array($p) ? $p : [];
+    $mine = $j['kind'] === 'render_piece' ? in_array((int)($p['piece_id'] ?? 0), $pids, true) : in_array((int)($p['version_id'] ?? 0), $vids, true);
+    if (!$mine) continue;
+    $err = (string)$j['error'];
+    $out[] = ['job_id' => (int)$j['id'], 'kind' => (string)$j['kind'], 'error' => $err, 'out_of_credits' => mkt_member_out_of_credits($err)];
+  }
+  return $out;
+}
+
+function mkt_member_campaign(array $g): array {
+  $r = mkt_campaign((int)($_GET['id'] ?? 0));
+  unset($r['campaign']['budget_used']);
+  return $r + ['stopped' => mkt_member_stopped((int)$r['campaign']['id'])];
+}
+
+function mkt_member_pack(array $g) { return mkt_pack((int)($_GET['version'] ?? 0)); }
+
+function mkt_member_campaign_new(array $g): array {
+  $in = body();
+  $text = is_string($in['text'] ?? null) ? trim($in['text']) : '';
+  if (mb_strlen($text) < 10 || mb_strlen($text) > 4000) json_out(['ok' => false, 'msg' => 'Please describe the campaign (10 to 4000 characters).'], 422);
+  $first = trim((string)strtok($text, "\r\n"));
+  $subject = mb_substr($first, 0, 120);
+  $email = (string)$g['user']['email'];
+  $mid = mkt_tx(function () use ($text, $subject, $email) {
+    $db = mkt_db();
+    $n = $db->prepare("SELECT COUNT(*) FROM mails WHERE kind = 'command' AND received >= ?"); $n->execute([now() - 86400]);
+    if ((int)$n->fetchColumn() >= MKT_MEMBER_CMD_PER_DAY) return 0;
+    $db->prepare("INSERT INTO mails (message_id, from_addr, subject, received, auth_result, status, kind, attachments_ignored, text, reason) VALUES (?,?,?,?, 'dashboard', 'new', 'command', 0, ?, 'ok')")
+      ->execute(['dash:' . bin2hex(random_bytes(12)), $email, $subject, now(), $text]);
+    $id = (int)$db->lastInsertId();
+    job_add('make_brief', ['mail_id' => $id]);
+    return $id;
+  });
+  if ($mid === 0) json_out(['ok' => false, 'msg' => 'You can start ' . MKT_MEMBER_CMD_PER_DAY . ' campaigns a day. Please try again tomorrow.'], 429);
+  return ['ok' => true, 'mail_id' => $mid];
+}
+
+function mkt_member_decide(array $g): array {
+  $in = body();
+  $vid = (int)($in['version_id'] ?? 0);
+  if (!mkt_row('SELECT id FROM versions WHERE id = ?', [$vid])) json_out(['ok' => false, 'msg' => 'Version not found.'], 404);
+  $r = mkt_decide($vid, (string)($in['action'] ?? ''), is_string($in['note'] ?? null) ? $in['note'] : '', client_ip(), 'member:' . (int)$g['user']['id']);
+  if (!$r['ok']) json_out($r, ($r['state'] ?? '') === 'decided' ? 409 : 422);
+  return $r;
+}
+
+function mkt_member_job_retry(array $g): array {
+  $id = (int)(body()['id'] ?? 0);
+  $kinds = "'" . implode("','", MKT_MEMBER_JOB_KINDS) . "'";
+  if (!mkt_row("SELECT id FROM jobs WHERE id = ? AND status = 'failed' AND kind IN ($kinds)", [$id])) json_out(['ok' => false, 'msg' => 'Job not found.'], 404);
+  return mkt_job_retry($id);
 }

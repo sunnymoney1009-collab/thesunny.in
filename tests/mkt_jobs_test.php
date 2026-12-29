@@ -54,3 +54,13 @@ function test_job_done_and_retry() {
   $r = mkt_db()->query("SELECT * FROM jobs WHERE id = $id2")->fetch();
   assert_eq('queued', $r['status']); assert_eq(0, (int)$r['tries']);
 }
+
+function test_member_job_fail_queues_no_notify() {
+  $m = mkt_test_member('jobfail@x.in'); $w = mkt_ws_create($m['id'], 'Acme'); mkt_ws_use($w);
+  $GLOBALS['TS_NOW'] = 1000;
+  $id = job_add('make_brief', ['mail_id' => 1]);
+  for ($i = 0; $i < 3; $i++) { job_claim(); job_fail($id, 'boom'); $GLOBALS['TS_NOW'] += 1000; }
+  assert_eq('failed', mkt_db()->query("SELECT status FROM jobs WHERE id = $id")->fetchColumn());
+  assert_eq(0, (int)mkt_db()->query("SELECT COUNT(*) FROM jobs WHERE kind = 'notify_fail'")->fetchColumn());
+  mkt_ws_use(0);
+}

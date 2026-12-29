@@ -375,6 +375,7 @@ function mkt_member_mydata_file(array $g): array {
   mydata_file_send(is_string($_GET['type'] ?? null) ? $_GET['type'] : '', is_string($_GET['id'] ?? null) ? (int)$_GET['id'] : 0, ($_GET['dl'] ?? '') === '1');
 }
 // Removes the row, its knowledge-base page (PDF) and the private file. Copies already made into campaigns stay.
+// A brand logo pointing at this file is cleared (the brand falls back to the initials badge).
 function mydata_file_delete(int $id): array {
   $row = mkt_row('SELECT * FROM mydata_files WHERE id = ?', [$id]);
   if (!$row) return mkt_admin_fail('File not found.');
@@ -382,6 +383,7 @@ function mydata_file_delete(int $id): array {
   if ($p !== '') @unlink($p);
   mkt_db()->prepare('DELETE FROM mydata_files WHERE id = ?')->execute([$id]);
   kb_delete("manual:pdf:$id");
+  if (mkt_setting('brand_logo') === (string)$id) mkt_setting_set('brand_logo', '');
   return ['ok' => true];
 }
 

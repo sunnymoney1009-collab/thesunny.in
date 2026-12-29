@@ -48,13 +48,13 @@ function routes(): array {
     'POST /api/pay/verify' => fn() => pay_verify($in()),
     'POST /api/pay/webhook'=> fn() => pay_webhook((string)file_get_contents('php://input'), (string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? '')),
     // marketing agent approval links: public, the token is the auth. GET only describes; POST acts.
-    'GET /api/mkt/act'  => function () { mkt_ws_use(0); return act_describe((string)($_GET['t'] ?? '')); },
+    'GET /api/mkt/act'  => function () { return mkt_act_ws($_GET['w'] ?? null) ? act_describe((string)($_GET['t'] ?? '')) : act_describe(''); },
     'POST /api/mkt/act' => function () use ($in) {
-      mkt_ws_use(0);
       $key = 'mkt-act:' . md5(client_ip());
       if (rate_count($key, 3600) >= 20) json_out(['ok' => false, 'state' => 'limited', 'message' => 'Too many tries. Please wait an hour.'], 429);
       rate_hit($key);
       $b = $in();
+      if (!mkt_act_ws($b['w'] ?? null)) return act_do('', '', client_ip());
       return act_do((string)($b['t'] ?? ''), (string)($b['note'] ?? ''), client_ip());
     },
     // owner admin

@@ -382,9 +382,11 @@ function plan_campaign(int $version_id): int {
   $have = (int)mkt_row('SELECT COUNT(*) AS n FROM pieces WHERE version_id = ?', [$version_id])['n'];
   if ($have > 0) return $have; // retried job: pieces and their render jobs were committed together
   // spec §11: estimate before starting; a campaign that cannot be finished is not started (the owner always gets a reply)
-  $est = mkt_brief_estimate(json_decode((string)$v['brief_json'], true) ?: []);
-  $left = budget_left_usd();
-  if ($left < $est) {
+  // Members (w > 0) are bounded by their credits and the platform cap (M3): no owner budget estimate, event or mail.
+  $owner = mkt_ws_current() === 0;
+  $est = $owner ? mkt_brief_estimate(json_decode((string)$v['brief_json'], true) ?: []) : 0.0;
+  $left = $owner ? budget_left_usd() : 0.0;
+  if ($owner && $left < $est) {
     mkt_db()->prepare("UPDATE versions SET status = 'failed' WHERE id = ?")->execute([$version_id]);
     mkt_event('budget_stop', sprintf('Not planned: needs about %.2f USD, %.2f USD left this month', $est, max(0, $left)), $cid);
     send_notice('AI Marketing Agent – monthly AI budget too low: ' . mkt_clip($c['name'], 100),
