@@ -66,6 +66,7 @@ function routes(): array {
     'GET /api/admin/tickets'       => function () { require_admin(); return ['ok' => true, 'tickets' => tickets_staff(null, (string)($_GET['status'] ?? ''))]; },
     'GET /api/admin/ticket'        => function () { require_admin(); $t = ticket_get_staff((int)($_GET['id'] ?? 0), null); if (!$t) json_out(['ok' => false, 'msg' => 'Ticket not found.'], 404); return ['ok' => true, 'ticket' => $t]; },
     'GET /api/admin/payments'     => function () { require_admin(); return payments_list(); },
+    'GET /api/admin/mkt-usage'     => function () { require_admin(); return ['ok' => true] + mkt_admin_usage(); },
     'GET /api/admin/settings'      => function () { require_admin(); return settings_get(); },
     'GET /api/admin/projects'      => function () { require_admin(); return projects_admin(); },
     'GET /api/admin/audit'         => function () { require_admin(); return ['ok' => true, 'audit' => audit_list()]; },
@@ -103,6 +104,12 @@ function admin_post_routes(): array {
     '/api/admin/ticket-status' => ['ticket-status', function () use ($in) { $b = $in(); return ticket_status_staff((int)($b['id'] ?? 0), (string)($b['status'] ?? ''), null); }],
     '/api/admin/notify' => ['notify', function () use ($in) { $b = $in(); $uid = (int)($b['user_id'] ?? 0); return notify($uid > 0 ? $uid : null, (string)($b['text'] ?? ''), (string)($b['link'] ?? '')); }],
     '/api/admin/payment-add' => ['payment-add', function () use ($in) { return payment_add_manual($in()); }],
+    '/api/admin/mkt-credit' => ['mkt-credit', function () use ($in) {
+      $b = $in(); $uid = (int)($b['user_id'] ?? 0);
+      if (!mkt_user_row($uid)) return ['ok' => false, 'msg' => 'Unknown user.'];
+      $d = $b['delta'] ?? ''; if (!is_scalar($d) || !preg_match('/^-?\d{1,7}$/', trim((string)$d))) return ['ok' => false, 'msg' => 'Credits must be a whole number from -1000000 to 1000000, not 0.'];
+      return mkt_credit_admin($uid, (int)$d, is_string($b['note'] ?? null) ? $b['note'] : '');
+    }],
     '/api/admin/settings' => ['settings', function () use ($in) { return settings_save($in()); }],
     '/api/admin/project-save' => ['project-save', function () use ($in) { return project_save($in()); }],
     '/api/admin/project-upload' => ['project-upload', function () { return project_upload($_POST, $_FILES['image'] ?? null); }],

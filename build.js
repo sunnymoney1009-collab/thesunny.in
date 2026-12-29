@@ -359,7 +359,7 @@ pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name
   <p id="admin-who" class="admin-who" hidden></p>
   <p id="admin-msg" class="letter-status" role="status" aria-live="polite" hidden></p>
   <div class="glass panel admin-panel" id="admin-panel"></div>
- </div>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
+ </div>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '.1" defer></script>\n<script src="/js/account.js');
 pages['marketing-agent/act'] = head('Approval — thesunny.in', 'Marketing agent approval.', 'marketing-agent/act', '<meta name="robots" content="noindex, nofollow">\n') + acct('Marketing agent', 'Your decision', `
  <div class="glass panel form narrow" id="mkt-act">
   <p id="mkt-msg" role="status" aria-live="polite">Loading&hellip;</p>
@@ -378,7 +378,7 @@ pages['marketing-agent/index'] = head('Marketing agent — thesunny.in', 'Owner 
   <div class="glass panel admin-panel" id="mkt-panel"></div>
  </div>
  <p id="mkt-login" class="glass panel" hidden>Please <a href="/admin.html">log in to the owner admin</a> first, then open this page again.</p>
- <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.5" defer></script>\n<script src="/js/account.js');
+ <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.6" defer></script>\n<script src="/js/account.js');
 // media URLs are capability URLs: no analytics and no referrer
 pages['marketing-agent/index'] = pages['marketing-agent/index'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
 pages['marketing-agent/dashboard/index'] = head('AI Marketing Agent — thesunny.in', 'Your AI marketing dashboard.', 'marketing-agent/dashboard/index', '<meta name="robots" content="noindex, nofollow">\n') + acct('Marketing agent', 'AI Marketing Agent', `
@@ -388,7 +388,7 @@ pages['marketing-agent/dashboard/index'] = head('AI Marketing Agent — thesunny
   <div class="glass panel admin-panel" id="mkt-panel"></div>
  </div>
  <p id="mkt-login" class="glass panel" hidden>Please <a href="/login.html">log in</a> first, then open this page again.</p>
- <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.5" defer></script>\n<script src="/js/account.js');
+ <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.6" defer></script>\n<script src="/js/account.js');
 pages['marketing-agent/dashboard/index'] = pages['marketing-agent/dashboard/index'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
 const legal = (h1, intro, body) => `${pageHero(h1, intro)}
 <section class="section section-tight"><div class="wrap"><article class="glass panel prose legal"><p><small>Last updated: 20 December 2026 (accounts, plans &amp; online payment added)</small></p>${body}</article></div></section>`;

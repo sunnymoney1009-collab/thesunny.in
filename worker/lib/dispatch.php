@@ -97,50 +97,136 @@ function mkt_budget_notice(array $job, BudgetException $e): void {
 
 // Dispatch + job_done / job_fail. Returns true when the job is done.
 // A budget stop fails the job at once (no retries burning the cap, no failure mail) so the dashboard Retry can run it later.
+// Member workspaces (w > 0): a metered kind holds credits before dispatch (mkt_job_reserve) and settles after; a credit
+// or platform-cap stop ends the job at once with an event and no mail. Workspace 0 is never metered.
 function mkt_run_job(array $job): bool {
   $id = (int)$job['id']; $kind = (string)($job['kind'] ?? ''); $t0 = microtime(true);
+  $w = mkt_ws_current();
   if (!mkt_member_job_allowed($job)) {
     $err = 'not available for member workspaces yet';
     mkt_log("job $id $kind refused in workspace " . mkt_ws_current() . ': ' . $err);
     try { job_stop($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record failure: " . mkt_err($e2)); }
     return false;
   }
-  try {
-    mkt_dispatch($job);
-  } catch (BudgetException $e) {
-    $err = mkt_err($e);
-    mkt_log("job $id $kind stopped by the budget: $err");
-    try { job_stop($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record the stop: " . mkt_err($e2)); }
-    try { mkt_budget_notice($job, $e); } catch (Throwable $e2) { mkt_log("job $id: budget notice failed: " . mkt_err($e2)); }
-    return false;
-  } catch (Throwable $e) {
-    $err = mkt_err($e);
-    mkt_log("job $id $kind failed: $err");
-    try { job_fail($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record failure: " . mkt_err($e2)); }
-    return false;
+  $hold = null;
+  if ($w > 0) {
+    try {
+      $hold = mkt_job_reserve($w, $job);
+    } catch (OutOfCreditsException | PlatformCapException $e) {
+      mkt_credits_stop($job, $e);
+      return false;
+    } catch (Throwable $e) {
+      $err = mkt_err($e);
+      mkt_log("job $id $kind: credit hold failed: $err");
+      try { job_fail($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record failure: " . mkt_err($e2)); }
+      return false;
+    }
   }
-  try { job_done($id); } catch (Throwable $e) { mkt_log("job $id: could not mark done: " . mkt_err($e)); } // recovered on restart
-  mkt_log(sprintf('job %d %s done (%.1f s)', $id, $kind, microtime(true) - $t0));
-  return true;
+  $GLOBALS['MKT_JOB_ID'] = $id;
+  // The hold is settled BEFORE the job status changes: a status write that fails, or a kill in between, never leaves an
+  // open hold on a job that is no longer 'running'. A settle that fails returns the hold (the run is not charged); if
+  // that fails too, mkt_jobs_recover returns it at the next worker start.
+  $settle = function (bool $ok) use (&$hold, $job, $id, $kind, $w): void {
+    if (!$hold) return;
+    $h = $hold; $hold = null;
+    try { mkt_job_settle($h, $job, $ok); return; }
+    catch (Throwable $e) { mkt_log("job $id $kind: credit settle failed: " . mkt_err($e)); }
+    try { $back = mkt_job_unhold($w, $id, 'not charged: settle failed'); mkt_log("job ws$w #$id: $back held credit(s) returned without a charge"); }
+    catch (Throwable $e) { mkt_log("job ws$w #$id: hold stays open until the worker restarts: " . mkt_err($e)); }
+  };
+  try {
+    try {
+      mkt_dispatch($job);
+    } catch (BudgetException $e) {
+      $settle(false);
+      if ($w > 0) { mkt_credits_stop($job, $e); return false; } // members: no budget mail
+      $err = mkt_err($e);
+      mkt_log("job $id $kind stopped by the budget: $err");
+      try { job_stop($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record the stop: " . mkt_err($e2)); }
+      try { mkt_budget_notice($job, $e); } catch (Throwable $e2) { mkt_log("job $id: budget notice failed: " . mkt_err($e2)); }
+      return false;
+    } catch (Throwable $e) {
+      $settle(false);
+      $err = mkt_err($e);
+      mkt_log("job $id $kind failed: $err");
+      try { job_fail($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record failure: " . mkt_err($e2)); }
+      return false;
+    }
+    $settle(true);
+    // a failed status write leaves the job 'running': the restart sees the settled hold and marks it done, never re-runs it
+    try { job_done($id); } catch (Throwable $e) { mkt_log("job $id: could not mark done: " . mkt_err($e)); }
+    mkt_log(sprintf('job %d %s done (%.1f s)', $id, $kind, microtime(true) - $t0));
+    return true;
+  } finally {
+    unset($GLOBALS['MKT_JOB_ID']);
+    $settle(false); // only when an exit above skipped it (no-op otherwise)
+  }
+}
+
+// Member job stopped for credits, the video limit or the platform cap: failed at once, an event, a log line, no mail.
+function mkt_credits_stop(array $job, Throwable $e): void {
+  $id = (int)$job['id']; $err = mkt_err($e);
+  mkt_log("job $id " . (string)($job['kind'] ?? '') . " stopped for credits: $err");
+  try { job_stop($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record the stop: " . mkt_err($e2)); }
+  try { mkt_event('credits', $err); } catch (Throwable $e2) { mkt_log("job $id: credits event failed: " . mkt_err($e2)); }
 }
 
 // Single worker: a job still 'running' at start was cut off (restart, OOM). Counts as a failed try.
+// In a member workspace the cut-off run never settled, so its credit hold is returned first (logged, never fatal).
+// A member job whose latest hold was already settled for a successful run (only its job_done write was lost) is marked
+// done instead: it was charged once and must not run (and be charged) again.
+// Then, in a member workspace, every hold still open on a job that is not running is returned (mkt_holds_sweep).
 function mkt_jobs_recover(): int {
   $ids = mkt_db()->query("SELECT id FROM jobs WHERE status = 'running'")->fetchAll(PDO::FETCH_COLUMN);
+  $w = mkt_ws_current();
   foreach ($ids as $id) {
+    $settled = false;
+    if ($w > 0) {
+      try { $settled = mkt_job_settled_ok($w, (int)$id); }
+      catch (Throwable $e) { mkt_log("job ws$w #$id: could not read the credit settle: " . mkt_err($e)); }
+      try { $back = mkt_job_unhold($w, (int)$id); if ($back > 0) mkt_log("job ws$w #$id: $back held credit(s) returned after restart"); }
+      catch (Throwable $e) { mkt_log("job ws$w #$id: could not return the credit hold: " . mkt_err($e)); }
+    }
+    if ($settled) { job_done((int)$id); mkt_log("job ws$w #$id was charged before the restart: marked done"); continue; }
     // A publish job is never re-run: the row may already be live (the reaper and the owner's Retry recover it).
     // It is closed without using a try; a row still 'queued' is re-armed by pub_sweep (orphan sweep, run at worker start).
     $kind = mkt_db()->query('SELECT kind FROM jobs WHERE id = ' . (int)$id)->fetchColumn();
     if ($kind === 'publish') { job_done((int)$id); mkt_log("job $id (publish) closed after restart"); continue; }
     job_fail((int)$id, 'worker restarted while the job was running'); mkt_log("job $id requeued after restart");
   }
+  if ($w > 0) {
+    try { mkt_holds_sweep($w); }
+    catch (Throwable $e) { mkt_log("workspace $w: credit hold sweep failed: " . mkt_err($e)); }
+  }
   return count($ids);
+}
+
+// Worker start, member workspace $w: returns every credit hold still open on a job that is not 'running' (settle failed
+// or the worker was killed after the status write). Idempotent. A 'done' job whose hold never settled is not charged:
+// the actual use cannot be rebuilt safely, so its hold is returned and an admin log line names it. Returns credits back.
+function mkt_holds_sweep(int $w): int {
+  if ($w <= 0) return 0;
+  $total = 0;
+  $st = mkt_db()->prepare('SELECT status FROM jobs WHERE id = ?');
+  foreach (mkt_open_hold_jobs($w) as $jid) {
+    $st->execute([$jid]); $status = $st->fetchColumn(); $st->closeCursor();
+    if ($status === 'running') continue; // mkt_jobs_recover handles it
+    $done = $status === 'done';
+    $back = mkt_job_unhold($w, $jid, $done ? 'not charged: settle did not finish' : 'returned at worker start');
+    if ($back <= 0) continue;
+    $total += $back;
+    mkt_log($done ? "ADMIN: job ws$w #$jid is done but its credit hold was never settled: $back held credit(s) returned, the run was not charged"
+                  : "job ws$w #$jid (" . ($status === false ? 'missing' : $status) . "): $back held credit(s) returned at worker start");
+  }
+  return $total;
 }
 
 // Worker start: mkt_jobs_recover() in every workspace (owner first). A workspace that cannot be opened is logged and
 // skipped. Always leaves workspace 0 selected. Returns the number of jobs recovered.
+// First makes sure the credit tables exist in app.sqlite (the worker writes the ledger); a failure is logged only.
 function mkt_worker_recover_all(): int {
   $n = 0;
+  try { migrate_credits(db()); } catch (Throwable $e) { mkt_log('credit tables not migrated: ' . mkt_err($e)); }
   try {
     foreach (mkt_worker_workspaces() as $w) {
       try { mkt_ws_use($w); $n += mkt_jobs_recover(); }
@@ -180,7 +266,10 @@ const MKT_MEMBER_JOB_KINDS = ['kb_refresh', 'mydata_pdf'];
 
 // Workspace 0 may run everything; a member job of any other kind is refused before dispatch.
 function mkt_member_job_allowed(array $job): bool {
-  return mkt_ws_current() === 0 || in_array((string)($job['kind'] ?? ''), MKT_MEMBER_JOB_KINDS, true);
+  $kind = (string)($job['kind'] ?? '');
+  if (mkt_ws_current() === 0 || in_array($kind, MKT_MEMBER_JOB_KINDS, true)) return true;
+  // Test hook until M4 opens the real kinds to members.
+  return !empty($GLOBALS['TS_TEST']) && in_array($kind, (array)($GLOBALS['MKT_MEMBER_KINDS_TEST'] ?? []), true);
 }
 
 // Queues kb_refresh for the current member workspace when kb_refresh_date is empty or 7+ IST days old, and at least

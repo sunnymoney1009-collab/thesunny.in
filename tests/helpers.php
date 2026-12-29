@@ -8,7 +8,7 @@ putenv('TS_MKT_DB=:memory:');
 foreach (glob(__DIR__ . '/../api/lib/*.php') as $lib) require_once $lib;
 
 function reset_test_state(): void {
-  foreach (['TS_PDO', 'TS_NOW', 'TS_COOKIE_IN', 'TS_COOKIE_OUT', 'TS_COOKIE_OPT', 'TS_HEADERS_IN', 'TS_HEADERS_OUT', 'TS_BODY', 'TS_RZP_FAKE', 'TS_RZP_CALLS', 'TS_MKT_PDO', 'TS_MKT_WS', 'MKT_HTTP_FAKE', 'MKT_DNS_FAKE', 'MKT_FETCH_FAKE', 'MKT_TXT_FAKE', 'MKT_CLOCK_FAKE', 'MKT_STOP'] as $k) unset($GLOBALS[$k]);
+  foreach (['TS_PDO', 'TS_NOW', 'TS_COOKIE_IN', 'TS_COOKIE_OUT', 'TS_COOKIE_OPT', 'TS_HEADERS_IN', 'TS_HEADERS_OUT', 'TS_BODY', 'TS_RZP_FAKE', 'TS_RZP_CALLS', 'TS_MKT_PDO', 'TS_MKT_PDO0', 'TS_MKT_WS', 'MKT_MEMBER_KINDS_TEST', 'MKT_JOB_ID', 'MKT_HTTP_FAKE', 'MKT_DNS_FAKE', 'MKT_FETCH_FAKE', 'MKT_TXT_FAKE', 'MKT_CLOCK_FAKE', 'MKT_STOP'] as $k) unset($GLOBALS[$k]);
   $GLOBALS['TS_MAIL_FAKE'] = []; $_GET = [];
   fresh_uploads();
   putenv('TS_MKT_WS_DIR=' . $GLOBALS['TS_UPL_ROOT'] . '/mkt');
@@ -74,6 +74,12 @@ function mkt_test_member(string $email): array {
   $GLOBALS['TS_HEADERS_IN'] = ['X-CSRF' => $csrf];
   db()->exec("UPDATE projects SET published = 1 WHERE slug = 'marketing-agent'");
   return ['id' => (int)$u['id'], 'email' => $email, 'csrf' => $csrf];
+}
+// Gives a member a paid marketing plan so tests can use more than the Free/trial limits (1 website).
+function mkt_test_plan(int $uid, array $limits = ['mkt_max_websites' => 2]): void {
+  $cols = implode(', ', array_keys($limits));
+  db()->prepare("INSERT INTO plans (name, price_paise, days, projects_json, active, sort, $cols) VALUES ('TestMkt', 100, 30, '[\"marketing-agent\"]', 1, 50" . str_repeat(',?', count($limits)) . ')')->execute(array_values($limits));
+  db()->prepare('UPDATE users SET plan_id = ?, plan_ends = ? WHERE id = ?')->execute([(int)db()->lastInsertId(), now() + 86400 * 30, $uid]);
 }
 function mkt_capture(callable $fn): array {
   try { $r = $fn(); return [200, is_array($r) ? $r : []]; } catch (JsonOut $j) { return [$j->status, $j->data]; }

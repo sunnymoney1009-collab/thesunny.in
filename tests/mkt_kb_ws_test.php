@@ -163,7 +163,7 @@ function test_crawl_robots_disallow_root_never_fetches_home() {
   assert_eq([], kbw_urls());
 }
 function kbw_two_sites(): void {
-  kbw_site();
+  kbw_site(); mkt_test_plan(mkt_ws_user(mkt_ws_current()));
   $id = mkt_site_add('shop.abc.com')['id'];
   mkt_db()->prepare('UPDATE websites SET verified_at = ? WHERE id = ?')->execute([now(), $id]);
 }

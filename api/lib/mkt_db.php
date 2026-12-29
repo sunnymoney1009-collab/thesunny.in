@@ -73,6 +73,7 @@ SQL);
             'versions' => ['summary' => "TEXT NOT NULL DEFAULT ''"],
             'mydata_notes' => ['category' => "TEXT NOT NULL DEFAULT 'business'"],
             'mydata_files' => ['doc_type' => "TEXT NOT NULL DEFAULT ''"],
+            'ai_calls' => ['job_id' => 'INTEGER'],
             'pieces' => ['hook' => "TEXT NOT NULL DEFAULT ''", 'created_at' => 'INTEGER NOT NULL DEFAULT 0', 'flags_json' => "TEXT NOT NULL DEFAULT '[]'"]] as $table => $cols)
     foreach ($cols as $c => $def) mkt_add_column($db, $table, $c, $def);
   // FTS5 may be missing from some SQLite builds; the knowledge base then falls back to LIKE search.

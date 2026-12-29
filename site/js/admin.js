@@ -32,6 +32,13 @@
   const submit = (form, fn) => { form.addEventListener('submit', e => { e.preventDefault(); guarded(form.querySelector('[type=submit]') || form.querySelector('button:not([type=button])'), () => fn(form)); }); };
   const click = (btn, fn) => { btn.addEventListener('click', () => guarded(btn, fn)); };
   const table = (heads, rows) => `<div class="admin-table"><table><tr>${heads.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${raw(rows.join(''))}</table></div>`;
+  // marketing plan limits: field, label, suggested Starter / Pro / Business numbers (placeholders only)
+  const LIMITS = [
+    { key: 'mkt_credits_month', label: 'Credits per month', sug: [1000, 3000, 10000] }, { key: 'mkt_max_brands', label: 'Brands', sug: [1, 1, 3] },
+    { key: 'mkt_max_websites', label: 'Websites', sug: [1, 2, 5] }, { key: 'mkt_max_social', label: 'Social accounts', sug: [3, 6, 15] },
+    { key: 'mkt_video_month', label: 'Videos per month', sug: [10, 30, 100] }, { key: 'mkt_storage_mb', label: 'Storage (MB)', sug: null },
+    { key: 'mkt_yt_per_day', label: 'YouTube uploads per day', sug: null }, { key: 'mkt_analytics', label: 'Analytics (1 = on)', sug: [0, 1, 1] },
+  ];
   const none = { ok: false, msg: '' };                  // user cancelled a prompt: say nothing
 
   const lines = a => (a || []).join('\n');
@@ -105,6 +112,12 @@
     const usage = (j.usage || []).length ? table(['Project', 'Days used', 'Opens', 'Last'], j.usage.map(x => `<tr><td>${esc(x.project_slug)}</td><td>${num(x.days)}</td><td>${num(x.hits)}</td><td>${stamp(x.last_at)}</td></tr>`)) : '<p><small>Nothing opened yet.</small></p>';
     const logins = table(['When', 'Result', 'IP', 'Device'], (j.logins || []).map(l => `<tr><td>${stamp(l.at)}</td><td>${esc(l.ok ? 'ok' : 'failed: ' + (l.reason || ''))}</td><td>${esc(l.ip)}</td><td><small>${esc(l.ua)}</small></td></tr>`));
     const planName = (plans.find(p => p.id == u.plan_id) || {}).name || '—';
+    const mk = j.mkt || { balance: {}, ledger: [] }, mb = mk.balance || {};
+    const mkBox = `<p>Balance: <b>${num(mb.total)}</b> credits (monthly ${num(mb.month)}, purchased ${num(mb.paid)}) &middot; Plan: ${esc(mk.plan || '—')} &middot; Next grant: ${day(mk.next_grant)}</p>
+      <form id="mk-form" class="admin-bar"><select name="dir"><option value="add">Add</option><option value="remove">Remove</option></select>
+        <label>Credits <input name="n" type="number" min="1" max="1000000" step="1" size="7" required></label>
+        <label>Note (shown only to admins) <input name="note" maxlength="200" size="30" placeholder="Why (required)" required></label><button class="btn btn-primary" type="submit">Apply</button></form>
+` + table(['When', 'Credits', 'Kind', 'Bucket', 'Usage', 'Real ₹', 'Note'], (mk.ledger || []).map(r => `<tr><td>${stamp(r.at)}</td><td>${num(r.delta)}</td><td>${esc(r.kind)}</td><td>${esc(r.bucket)}</td><td>${esc(r.usage || '—')}</td><td>${num(r.real_inr)}</td><td>${esc(r.note)}</td></tr>`));
     panel.innerHTML = `<p><button class="btn btn-ghost" id="u-back">&larr; All users</button></p>
       <h3>${esc(u.name)} <small>${esc(u.email)}</small></h3>
       <p>Mobile: ${esc(u.mobile || '—')} &middot; Role: <b>${esc(u.role || 'customer')}</b> &middot; Joined ${day(u.created_at)} &middot; ${raw(u.blocked ? '<b>Blocked</b>' : 'Active account')}</p>
@@ -113,6 +126,7 @@
         <select id="u-plan"><option value="">set plan…</option>${plans.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
         <button class="btn btn-ghost" id="u-block" data-on="${u.blocked ? 0 : 1}">${raw(u.blocked ? 'Unblock' : 'Block')}</button></div>
       <h3>Project subscriptions</h3>${raw(subs)}
+      <h3>Marketing credits</h3><div id="mk-slot"></div>
       <h3>Role</h3>
       <form id="role-form" class="form"><label>Role <select name="role"><option value="customer" ${u.role === 'project_admin' ? '' : 'selected'}>customer</option><option value="project_admin" ${u.role === 'project_admin' ? 'selected' : ''}>project_admin</option></select></label>
         <div class="plan-demos">${demos.map(d => `<label><input type="checkbox" name="projects" value="${esc(d.slug)}" ${mine.includes(d.slug) ? 'checked' : ''}> ${esc(d.title)}</label>`).join('')}</div>
@@ -120,6 +134,7 @@
         <button class="btn btn-primary" type="submit">Save role</button></form>
       <h3>Recently opened</h3>${raw(usage)}
       <h3>Last 50 logins</h3>${raw(logins)}`;
+    $('#mk-slot').innerHTML = mkBox;
     $('#u-back').onclick = () => tabs.users();
     const act = (btn, fn, okText) => click(btn, async () => { if (done(await fn(), okText)) again(); });
     act($('#t-extend'), async () => { const d = prompt('Add how many days to the account trial?', '30'); return d ? api('user-extend', { id, days: d }) : none; }, 'Trial extended.');
@@ -131,6 +146,11 @@
       if (b('revoke')) act(b('revoke'), () => api('sub-revoke', { id, slug }), 'Access revoked.');
       if (b('restore')) act(b('restore'), () => api('sub-restore', { id, slug }), 'Access restored.');
       if (b('extend')) act(b('extend'), async () => { const d = prompt('Add how many days?', '30'); return d ? api('sub-extend', { id, slug, days: d }) : none; }, 'Extended.');
+    });
+    submit($('#mk-form'), async f => {
+      const n = Math.floor(Number(f.n.value)), add = f.dir.value === 'add';
+      if (!(n >= 1) || !confirm((add ? 'Add ' : 'Remove ') + n + ' credits ' + (add ? 'to ' : 'from ') + u.email + '?')) return;
+      if (done(await api('mkt-credit', { user_id: id, delta: add ? n : -n, note: f.note.value.trim() }), 'Credits updated.')) again();
     });
     submit($('#role-form'), async f => {
       const r = await api('user-role', { id, role: f.role.value, projects: [...f.querySelectorAll('[name=projects]:checked')].map(x => x.value) });
@@ -195,12 +215,15 @@
         <label><input name="days" value="${esc(p.days || 30)}" size="4" required> days</label>
         <label>order <input name="sort" value="${esc(p.sort || 0)}" size="2"></label>
         <label><input type="checkbox" name="active" ${p.active == 0 ? '' : 'checked'}> active</label>
+        <div class="plan-limits">${LIMITS.map(L => `<label>${esc(L.label)} <input type="number" min="0" max="1000000" step="1" name="${esc(L.key)}" value="${esc(p[L.key] ?? '')}" placeholder="${esc(L.sug ? L.sug[0] : '')}" title="${esc(L.sug ? 'Suggested: Starter ' + L.sug[0] + ', Pro ' + L.sug[1] + ', Business ' + L.sug[2] : '')}"></label>`).join('')}</div>
         <div class="plan-demos">${demos.map(d => `<label><input type="checkbox" name="projects" value="${esc(d.slug)}" ${(p.projects || demos.map(x => x.slug)).includes(d.slug) ? 'checked' : ''}> ${esc(d.title)}</label>`).join('')}</div>
         <button class="btn btn-primary" type="submit">${raw(p.id ? 'Save' : 'Add plan')}</button></form>`;
       panel.innerHTML = plans.map(form).join('') + '<h3 style="margin-top:24px">New plan</h3>' + form({});
       panel.querySelectorAll('.plan-form').forEach(f => submit(f, async () => {
         const fd = new FormData(f);
-        const r = await api('plan-save', { id: f.dataset.id, name: fd.get('name'), price_rupees: fd.get('price_rupees'), days: fd.get('days'), sort: fd.get('sort'), active: fd.get('active') ? 1 : 0, projects: fd.getAll('projects') });
+        const data = { id: f.dataset.id, name: fd.get('name'), price_rupees: fd.get('price_rupees'), days: fd.get('days'), sort: fd.get('sort'), active: fd.get('active') ? 1 : 0, projects: fd.getAll('projects') };
+        LIMITS.forEach(L => { const v = String(fd.get(L.key) ?? '').trim(); if (v !== '') data[L.key] = v; }); // a blank box is not sent: the server keeps the stored value
+        const r = await api('plan-save', data);
         if (done(r, 'Plan saved.')) tabs.plans();
       }));
     },
@@ -212,6 +235,7 @@
         <label>₹ <input name="amount_rupees" size="7" required></label><input name="ref" placeholder="UPI / bank ref"><button class="btn btn-primary" type="submit">Add payment + set plan</button></form>
         <div class="admin-table"><table><tr><th>Date</th><th>User</th><th>Plan</th><th>₹</th><th>Method</th><th>Ref</th></tr>
         ${(j.payments || []).map(p => `<tr><td>${day(p.created_at)}</td><td>${esc(p.email)}</td><td>${esc(p.plan_name)}</td><td>${esc((p.amount_paise / 100).toLocaleString('en-IN'))}</td><td>${esc(p.method)}</td><td>${esc(p.ref)}</td></tr>`).join('')}</table></div>`;
+      panel.insertAdjacentHTML('beforeend', '<h3>Credit pack orders</h3>' + table(['Date', 'User', 'Credits', '₹', 'Status', 'Order'], (j.credit_orders || []).map(o => `<tr><td>${day(o.created_at)}</td><td>${esc(o.email)}</td><td>${num(o.credits)}</td><td>${esc((o.amount_paise / 100).toLocaleString('en-IN'))}</td><td>${esc(o.status)}</td><td>${esc(o.ref)}</td></tr>`)));
       const f = $('#pay-form'), sel = f.plan_id; const fill = () => f.amount_rupees.value = sel.selectedOptions[0]?.dataset.price || ''; sel.onchange = fill; fill();
       submit(f, async () => { if (!confirm('Record this payment and switch the plan on?')) return; if (done(await api('payment-add', Object.fromEntries(new FormData(f))), 'Payment recorded, plan active.')) tabs.payments(); });
     },
@@ -253,9 +277,13 @@
       });
     },
     async reports() {
-      const [m, u] = await Promise.all([api('report'), api('usage')]);
+      const [m, u, c] = await Promise.all([api('report'), api('usage'), api('mkt-usage')]);
+      const rs = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+      const cm = c.members || [], kinds = ['text', 'image', 'video', 'voice', 'publishing'];
       panel.innerHTML = '<h3>Last 12 months</h3>' + table(['Month', 'Signups', 'Verified', 'Paid', 'Revenue ₹'], (m.months || []).map(r => `<tr><td>${esc(r.month)}</td><td>${num(r.signups)}</td><td>${num(r.verified)}</td><td>${num(r.paid)}</td><td>${esc(Number(r.revenue_rupees).toLocaleString('en-IN'))}</td></tr>`))
-        + '<h3>Usage per project</h3>' + table(['Project', 'Users', 'Opens', 'Active in 7 days'], (u.usage || []).map(r => `<tr><td>${esc(r.slug)}</td><td>${num(r.users)}</td><td>${num(r.hits)}</td><td>${num(r.active_7d)}</td></tr>`));
+        + '<h3>Usage per project</h3>' + table(['Project', 'Users', 'Opens', 'Active in 7 days'], (u.usage || []).map(r => `<tr><td>${esc(r.slug)}</td><td>${num(r.users)}</td><td>${num(r.hits)}</td><td>${num(r.active_7d)}</td></tr>`))
+        + '<h3>Credits: platform cost and sales (IST months)</h3>' + table(['Month', 'Real cost', 'Credits spent', 'Credits sold', 'Sold ₹'], (c.months || []).map(r => `<tr><td>${esc(r.month)}</td><td>${esc(rs(r.real_inr))}</td><td>${num(r.credits_spent)}</td><td>${num(r.credits_sold)}</td><td>${esc(rs(r.inr_sold))}</td></tr>`))
+        + '<h3>Credits: members this month</h3>' + table(['Member'].concat(kinds, ['Real cost', 'Balance']), cm.map(r => `<tr><td>${esc(r.email)}</td>${kinds.map(k => `<td>${num((r.credits_spent || {})[k])}</td>`).join('')}<td>${esc(rs(r.real_inr))}</td><td>${num(r.balance)}</td></tr>`));
     },
     async logins(q = '') {
       const j = await api('logins?q=' + encodeURIComponent(q));
@@ -290,6 +318,15 @@
         <label>WhatsApp number <input name="whatsapp" value="${esc(s.whatsapp || '')}" placeholder="919876543210" size="18" inputmode="tel"></label>
         <p><small>Digits with country code, 10–15 digits. Leave empty to hide the WhatsApp button on the site.</small></p>
         <label><input type="checkbox" name="reminders" ${s.reminders === 'on' ? 'checked' : ''}> Send reminder emails (7 days, 1 day, ended)</label>
+        <h3 style="margin-top:24px">Marketing credits</h3>
+        <label>₹ per credit <input name="mkt_credit_inr" value="${esc(s.mkt_credit_inr)}" size="6"></label>
+        <label>Margin (x cost) <input name="mkt_credit_margin" value="${esc(s.mkt_credit_margin)}" size="6"></label>
+        <label>Video price (credits) <input name="mkt_price_video" value="${esc(s.mkt_price_video)}" size="6"></label>
+        <label>Image price (credits) <input name="mkt_price_image" value="${esc(s.mkt_price_image)}" size="6"></label>
+        <label>Publish price (credits) <input name="mkt_price_publish" value="${esc(s.mkt_price_publish)}" size="6"></label>
+        <label>Platform cap (₹ per month) <input name="mkt_platform_cap_inr_month" value="${esc(s.mkt_platform_cap_inr_month)}" size="9"></label>
+        <p><small>Credits charged = real cost x margin / ₹ per credit. The cap stops all member jobs for the month once real cost reaches it.</small></p>
+        <h4>Credit packs (up to 6)</h4><div id="packs-box"></div><button class="btn btn-ghost" type="button" id="pack-add">Add pack</button>
         <h3 style="margin-top:24px">Online payment (Razorpay)</h3>
         <p><small>From Razorpay Dashboard → Account &amp; Settings → API Keys, and → Webhooks (URL <b>${esc(s.webhook_url)}</b>, events <b>payment.captured</b> and <b>order.paid</b>). Secrets are stored on the server only and are never shown again; leave a secret box empty to keep the saved one.</small></p>
         <label>Key Id <input name="rzp_key_id" value="${esc(s.rzp_key_id || '')}" placeholder="rzp_live_…" size="28" autocomplete="off"></label>
@@ -298,8 +335,19 @@
         <label><input type="checkbox" name="online_pay" ${s.online_pay === 'on' ? 'checked' : ''}> Show "Pay online" on the Plans page</label>
         <p><small>Until this is on, the Plans page sends people to the contact form and you record UPI/bank payments under Payments.</small></p>
         <button class="btn btn-primary" type="submit">Save settings</button></form>`;
+      let packs = (s.mkt_credit_packs || []).map(p => ({ credits: p.credits, price_rupees: p.price_rupees }));
+      const readPacks = () => [...panel.querySelectorAll('.pack-row')].map(r => ({ credits: r.querySelector('[name=pc]').value.trim(), price_rupees: r.querySelector('[name=pp]').value.trim() }));
+      const drawPacks = () => {
+        $('#packs-box').innerHTML = packs.map((p, i) => `<div class="pack-row"><label>Credits <input name="pc" type="number" min="1" step="1" value="${esc(p.credits)}" size="7"></label>
+          <label>Price ₹ <input name="pp" value="${esc(p.price_rupees)}" size="7"></label><button class="btn btn-ghost" type="button" data-rm="${esc(i)}">Remove</button></div>`).join('');
+        panel.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { packs = readPacks(); packs.splice(Number(b.dataset.rm), 1); drawPacks(); });
+      };
+      drawPacks();
+      $('#pack-add').onclick = () => { packs = readPacks(); if (packs.length >= 6) return msg('At most 6 packs.', 'err'); packs.push({ credits: '', price_rupees: '' }); drawPacks(); };
       submit($('#set-form'), async f => {
-        const r = await api('settings', { trial_days: f.trial_days.value, trial_mode: f.trial_mode.value, whatsapp: f.whatsapp.value.trim(), reminders: f.reminders.checked ? 'on' : 'off', rzp_key_id: f.rzp_key_id.value.trim(),
+        const filled = readPacks().filter(p => p.credits !== '' || p.price_rupees !== '');
+        const r = await api('settings', { mkt_credit_inr: f.mkt_credit_inr.value.trim(), mkt_credit_margin: f.mkt_credit_margin.value.trim(), mkt_price_video: f.mkt_price_video.value.trim(), mkt_price_image: f.mkt_price_image.value.trim(),
+          mkt_price_publish: f.mkt_price_publish.value.trim(), mkt_platform_cap_inr_month: f.mkt_platform_cap_inr_month.value.trim(), mkt_credit_packs: JSON.stringify(filled), trial_days: f.trial_days.value, trial_mode: f.trial_mode.value, whatsapp: f.whatsapp.value.trim(), reminders: f.reminders.checked ? 'on' : 'off', rzp_key_id: f.rzp_key_id.value.trim(),
           rzp_key_secret: f.rzp_key_secret.value.trim(), rzp_webhook_secret: f.rzp_webhook_secret.value.trim(), online_pay: f.online_pay.checked ? 'on' : 'off' });
         if (done(r, 'Settings saved.')) tabs.settings();
       });

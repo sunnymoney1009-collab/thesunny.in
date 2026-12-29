@@ -1,6 +1,6 @@
 <?php
 function test_site_add_limits_and_same_origin() {
-  $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A'); mkt_member_guard(false);
+  $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A'); mkt_test_plan($a['id']); mkt_member_guard(false);
   assert_true(mkt_site_add('abc.com')['ok']);
   assert_eq('This website is already added.', mkt_site_add('https://ABC.com/x')['msg']);
   assert_eq('Sitemap must be on the same website.', mkt_site_add('shop.abc.com', 'https://abc.com/sitemap.xml')['msg']);
@@ -44,7 +44,7 @@ function test_site_verify_rate_limited() {
   assert_true(str_starts_with(mkt_site_verify($id)['msg'], 'Too many checks'));
 }
 function test_site_delete_primary_last() {
-  $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A'); mkt_member_guard(false);
+  $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A'); mkt_test_plan($a['id']); mkt_member_guard(false);
   $p = mkt_site_add('abc.com')['id']; $e = mkt_site_add('shop.abc.com')['id'];
   assert_eq('Remove the other websites first.', mkt_site_delete($p)['msg']);
   assert_true(mkt_site_delete($e)['ok']); assert_true(mkt_site_delete($p)['ok']);
@@ -71,7 +71,7 @@ function test_site_verify_cross_host_redirect_message() {
   assert_eq(null, mkt_sites_list()['sites'][0]['verified_at']);
 }
 function test_site_delete_removes_its_crawled_pages() {
-  $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A'); mkt_member_guard(false);
+  $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A'); mkt_test_plan($a['id']); mkt_member_guard(false);
   $p = mkt_site_add('abc.com')['id']; $e = mkt_site_add('shop.abc.com')['id'];
   $i = mkt_db()->prepare("INSERT INTO kb_pages (url, title, text, hash, fetched_at, source) VALUES (?, 'T', 't', 'h', 1, ?)");
   foreach ([['https://shop.abc.com/', 'site'], ['https://shop.abc.com/x', 'site'], ['https://shop.abc.com/note', 'manual'], ['https://shop.abc.com.evil.com/y', 'site'], ['https://abc.com/a', 'site']] as $r) $i->execute($r);

@@ -19,7 +19,7 @@ function wws_fake(): ArrayObject {
   $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use ($calls) { $calls[] = [$fn, mkt_ws_current()]; return ['changed' => 0, 'total' => 0, 'skipped' => 0]; };
   return $calls;
 }
-function wws_done(string $f): void { unset($GLOBALS['MKT_DISPATCH_FAKE'], $GLOBALS['MKT_LOG']); putenv('TS_APP_DB'); unset($GLOBALS['TS_MKT_PDO']); putenv('TS_MKT_DB=:memory:'); foreach ([$f, $f . '.owner'] as $x) if (is_file($x)) unlink($x); mkt_ws_use(0); }
+function wws_done(string $f): void { unset($GLOBALS['MKT_DISPATCH_FAKE'], $GLOBALS['MKT_LOG']); putenv('TS_APP_DB'); unset($GLOBALS['TS_MKT_PDO'], $GLOBALS['TS_MKT_PDO0']); putenv('TS_MKT_DB=:memory:'); foreach ([$f, $f . '.owner'] as $x) if (is_file($x)) unlink($x); mkt_ws_use(0); }
 
 function test_worker_round_runs_each_workspace_job_in_its_db() {
   $f = wws_app_db([1 => 'active']);

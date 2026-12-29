@@ -394,7 +394,7 @@
           tile('Connected accounts', conn.length ? conn.join(', ') : 'None yet'),
           tile('Campaigns', String(j.campaigns ?? 0)), tile('Posts', String(j.posts ?? 0)), tile('Videos', String(j.videos ?? 0)),
           tile('Pending approval', String(j.pending ?? 0)), tile('Posted this month', String(j.posted_month ?? 0)),
-          tile('Credits', j.credits == null ? 'Coming soon' : String(j.credits)), tile('Plan', planText(j.access))));
+          tile('Credits', j.credits == null ? 'Coming soon' : String(j.credits), j.credits < 0 ? 'Buy credits to continue.' : null), tile('Plan', planText(j.access))));
     }],
   };
   // ---------- member mode: Brand, Websites, My Data ----------
@@ -521,6 +521,52 @@
       await draw();
     }],
   };
+  // ---------- member mode: Credits ----------
+  const istDate = ts => new Date(ts * 1000).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' });
+  const loadCheckout = () => window.Razorpay ? Promise.resolve() : new Promise((ok, bad) => {
+    const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc);
+  });
+  const buyPack = async (i, reload) => {
+    say('Starting secure payment…', true);
+    try {
+      const o = await api('credits-order', { pack: i });
+      if (!o.ok) { say(o.msg || 'Payment could not start.', false); return; }
+      await loadCheckout();
+      new window.Razorpay({
+        key: o.key_id, order_id: o.order_id, amount: o.amount, currency: o.currency, name: 'thesunny.in', description: o.credits + ' credits',
+        prefill: { name: o.name, email: o.email }, theme: { color: '#1E6BFF' },
+        handler: async r => {
+          say('Confirming payment…', true);
+          const v = await api('credits-verify', r);
+          say(v.msg || (v.ok ? 'Payment received.' : 'Payment could not be confirmed.'), !!v.ok);
+          reload();
+        },
+        modal: { ondismiss: () => say('Payment window closed. Nothing was charged.', false) },
+      }).open();
+    } catch (e) { say('Payment window could not load. Check your connection and try again.', false); }
+  };
+  const LIMIT_LABELS = [['mkt_max_brands', 'Brands'], ['mkt_max_websites', 'Websites'], ['mkt_max_social', 'Social profiles'], ['mkt_video_month', 'Videos per month']];
+  memberTabs2.credits = ['Credits', async () => {
+    const j = await api('credits'); clear(panel);
+    if (!j.ok) { panel.append(h('p', {}, j.msg || 'Could not load your credits.')); return; }
+    const bal = j.balance || {}, lim = j.limits || {}, st = j.storage || {}, reload = () => memberTabs2.credits[1]();
+    const packs = j.online ? (j.packs || []) : [];
+    put(panel, roNote(),
+      h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px' },
+        tile('Total credits', String(bal.total ?? 0), (bal.total ?? 0) < 0 ? 'Buy credits to continue.' : null),
+        tile('Monthly credits', String(bal.month ?? 0), j.next_grant_at ? 'Next grant on ' + istDate(j.next_grant_at) : 'No monthly credits on your current plan.'),
+        tile('Purchased credits', String(bal.paid ?? 0), 'These never expire.')),
+      h('h3', {}, 'Buy credits'),
+      packs.length ? h('div', { class: 'btn-row' }, packs.map((p, i) => button(p.credits + ' credits for ₹' + (p.price_paise / 100), () => buyPack(i, reload), 'btn btn-primary')))
+        : h('p', {}, 'To buy credits, write to me from the Contact page. ', h('a', { href: '/contact.html?topic=credits' }, 'Open the Contact page')),
+      h('h3', {}, 'Your plan: ' + ((j.plan && j.plan.name) || '—')),
+      h('ul', {}, LIMIT_LABELS.map(([k, l]) => h('li', {}, l + ': ' + (lim[k] ?? '—'))), h('li', {}, 'Storage: ' + (lim.mkt_storage_mb ?? '—') + ' MB')),
+      h('p', {}, 'Storage used: ' + mb(st.used || 0) + ' / ' + mb(st.cap || 0)),
+      h('h3', {}, 'Usage (credits)'),
+      table(['Month', 'Text', 'Image', 'Video', 'Voice', 'Publishing'], (j.usage || []).map(u => [u.month, String(u.text ?? 0), String(u.image ?? 0), String(u.video ?? 0), String(u.voice ?? 0), String(u.publishing ?? 0)])),
+      h('h3', {}, 'Recent activity'),
+      table(['When', 'Change', 'Kind', 'Bucket', 'Usage', 'Note'], (j.ledger || []).map(l => [fmt(l.at), (l.delta > 0 ? '+' : '') + l.delta, l.kind || '', l.bucket || '', l.usage || '', l.note || ''])));
+  }];
   Object.assign(memberTabs, memberTabs2);
   const onboarding = () => {
     clear(tabsEl); clear(panel); app.hidden = false;

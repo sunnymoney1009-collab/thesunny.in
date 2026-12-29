@@ -1,9 +1,9 @@
 <?php
 // Member websites and the ownership check. Only verified websites are crawled.
 
-function mkt_ws_max_websites(): int { return 2; }
+function mkt_ws_max_websites(): int { return mkt_ws_current() === 0 ? 2 : mkt_ws_limits()['mkt_max_websites']; }
 function mkt_ws_max_pages(): int { return 100; }
-function mkt_ws_storage_mb(): int { return 500; }
+function mkt_ws_storage_mb(): int { return mkt_ws_current() === 0 ? 500 : mkt_ws_limits()['mkt_storage_mb']; }
 
 function mkt_site_same_origin(string $origin, string $url): bool {
   $a = parse_url($origin); $b = parse_url(trim($url));
@@ -16,11 +16,6 @@ function mkt_site_same_origin(string $origin, string $url): bool {
 function mkt_site_add(string $url, string $sitemap = '', array $extra_urls = []): array {
   $origin = mkt_norm_website($url);
   if ($origin === null) return ['ok' => false, 'msg' => 'Please enter a valid website address, like https://example.com.'];
-  $db = mkt_db();
-  if ((int)$db->query('SELECT COUNT(*) FROM websites')->fetchColumn() >= mkt_ws_max_websites())
-    return ['ok' => false, 'msg' => 'You can add ' . mkt_ws_max_websites() . ' websites on your plan.'];
-  $st = $db->prepare('SELECT 1 FROM websites WHERE origin = ?'); $st->execute([$origin]);
-  if ($st->fetchColumn()) return ['ok' => false, 'msg' => 'This website is already added.'];
   $sitemap = trim($sitemap);
   if ($sitemap !== '' && (strlen($sitemap) > 300 || !mkt_site_same_origin($origin, $sitemap))) return ['ok' => false, 'msg' => 'Sitemap must be on the same website.'];
   $urls = [];
@@ -28,10 +23,19 @@ function mkt_site_add(string $url, string $sitemap = '', array $extra_urls = [])
   $urls = array_keys($urls);
   if (count($urls) > 20) return ['ok' => false, 'msg' => 'You can add up to 20 product and service links.'];
   foreach ($urls as $u) if (strlen($u) > 300 || !mkt_site_same_origin($origin, $u)) return ['ok' => false, 'msg' => 'Product and service links must be on the same website.'];
-  $kind = (int)$db->query('SELECT COUNT(*) FROM websites')->fetchColumn() === 0 ? 'primary' : 'extra';
-  $db->prepare('INSERT INTO websites (origin, kind, sitemap_url, extra_urls_json, token, created_at) VALUES (?,?,?,?,?,?)')
-    ->execute([$origin, $kind, $sitemap, json_encode($urls, JSON_UNESCAPED_SLASHES), bin2hex(random_bytes(12)), now()]);
-  return ['ok' => true, 'id' => (int)$db->lastInsertId()];
+  $db = mkt_db();
+  $db->exec('BEGIN IMMEDIATE'); // count check and insert are one step, so two requests cannot both pass the cap
+  try {
+    $n = (int)$db->query('SELECT COUNT(*) FROM websites')->fetchColumn();
+    if ($n >= mkt_ws_max_websites()) { $db->exec('ROLLBACK'); return ['ok' => false, 'msg' => 'You can add ' . mkt_ws_max_websites() . ' websites on your plan.']; }
+    $st = $db->prepare('SELECT 1 FROM websites WHERE origin = ?'); $st->execute([$origin]);
+    if ($st->fetchColumn()) { $db->exec('ROLLBACK'); return ['ok' => false, 'msg' => 'This website is already added.']; }
+    $db->prepare('INSERT INTO websites (origin, kind, sitemap_url, extra_urls_json, token, created_at) VALUES (?,?,?,?,?,?)')
+      ->execute([$origin, $n === 0 ? 'primary' : 'extra', $sitemap, json_encode($urls, JSON_UNESCAPED_SLASHES), bin2hex(random_bytes(12)), now()]);
+    $id = (int)$db->lastInsertId();
+    $db->exec('COMMIT');
+    return ['ok' => true, 'id' => $id];
+  } catch (Throwable $e) { try { $db->exec('ROLLBACK'); } catch (PDOException $x) {} throw $e; }
 }
 
 // True when the page's <head> carries <meta name="thesunny-verify" content="<token>"> (either attribute order, either quote).

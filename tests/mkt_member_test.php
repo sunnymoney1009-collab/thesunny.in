@@ -91,7 +91,7 @@ function test_member_overview_only_own_counts() {
   $b = mkt_test_member('b@x.in'); mkt_ws_create($b['id'], 'B');
   $o = mkt_mcall('GET /api/mkt/my/overview');
   assert_eq('B', $o['ws']['name']); assert_eq(0, $o['campaigns']);
-  assert_eq(['meta' => false, 'google' => false], $o['connections']); assert_eq(false, $o['read_only']); assert_eq(null, $o['credits']);
+  assert_eq(['meta' => false, 'google' => false], $o['connections']); assert_eq(false, $o['read_only']); assert_eq(100, $o['credits']);
 }
 function test_member_workspaces_lists_only_own() {
   $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A');

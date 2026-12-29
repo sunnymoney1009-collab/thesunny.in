@@ -33,6 +33,12 @@ class El {
   walk(fn) { fn(this); for (const c of this.childNodes) c.nodeType === 1 ? c.walk(fn) : fn(c); }
 }
 
+const CREDITS = () => ({ ok: true, balance: { total: 150, month: 100, paid: 50 }, next_grant_at: 1798761600, plan: { name: 'Free trial', paid: false },
+  limits: { mkt_credits_month: 100, mkt_max_brands: 1, mkt_max_websites: 2, mkt_max_social: 3, mkt_video_month: 2, mkt_storage_mb: 500, mkt_yt_per_day: 1, mkt_analytics: 0 },
+  usage: [{ month: '2026-12', text: 5, image: 4, video: 20, voice: 0, publishing: 1 }],
+  ledger: [{ at: 1798761600, delta: 100, kind: 'grant', bucket: 'month', usage: null, note: 'Monthly grant' }, { at: 1798761700, delta: -2, kind: 'spend', bucket: 'month', usage: 'image', note: '' }],
+  storage: { used: 1048576, cap: 524288000 }, packs: [], online: false });
+
 const run = async (readOnly, over = {}) => {
   const els = {};
   for (const id of ['mkt-app', 'mkt-panel', 'mkt-tabs', 'mkt-flash', 'mkt-login']) els[id] = new El('div');
@@ -41,7 +47,7 @@ const run = async (readOnly, over = {}) => {
   const canned = {
     '/api/me': { ok: true, csrf: 'tok' },
     workspaces: { ok: true, workspaces: [{ id: 1, name: 'Acme' }] },
-    overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: readOnly },
+    overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: readOnly, credits: 150 },
     brand: { ok: true, brand: { brand_name: 'Acme Co', brand_desc: 'We sell things', audience: 'Everyone', tone: 'Warm', cta_text: 'Shop now', contact_email: 'a@b.in', whatsapp: '+91 99999', brand_color1: '#112233', brand_color2: '#445566', default_lang: 'en', brand_logo: '7' }, resolved: {} },
     websites: { ok: true, max: 2, sites: [{ id: 1, origin: 'https://acme.example', kind: 'primary', verified_at: null, method: null, last_error: '', verify_meta: '<meta name="thesunny-verify" content="abc">', verify_txt: 'thesunny-verify=abc' }] },
     kb: { ok: true, pages: [] },
@@ -50,6 +56,7 @@ const run = async (readOnly, over = {}) => {
       files: [{ id: 7, kind: 'image', doc_type: null, name: 'logo.png', bytes: 10, text_status: 'none' }, { id: 8, kind: 'pdf', doc_type: 'docx', name: 'a.docx', bytes: 10, text_status: 'done' },
         { id: 9, kind: 'pdf', doc_type: 'pdf', name: 'b.pdf', bytes: 10, text_status: 'done' }, { id: 10, kind: 'pdf', doc_type: 'txt', name: 'c.txt', bytes: 10, text_status: 'done' }],
       videos: [{ id: 3, name: 'v.mp4', bytes: 1000 }] },
+    credits: CREDITS(),
   };
   Object.assign(canned, over);
   const fetch = async url => {
@@ -125,4 +132,38 @@ test('My Data: PDF and DOCX offer Download only; TXT keeps Open (the sandboxed P
     assert.ok(l.some(x => x.startsWith('Download') && x.includes('id=' + id) && x.endsWith('dl=1')), name + ' Download');
   }
   assert.ok(links(row('c.txt')).some(x => x.startsWith('Open') && x.endsWith('dl=0')), 'txt Open');
+});
+
+test('Credits tab: balance split, next grant, usage month, contact line without packs', async () => {
+  const o = await run(false);
+  assert.ok(o.credits, 'credits tab built');
+  const t = o.credits.text;
+  assert.match(t, /Monthly credits/); assert.match(t, /Purchased credits/); assert.match(t, /2027/); assert.match(t, /2026-12/);
+  assert.match(t, /To buy credits, write to me from the Contact page./);
+  assert.ok(!o.credits.all.some(n => n.tagName === 'BUTTON' && /credits for/.test(n.textContent)), 'no Buy button');
+  assert.ok(o.credits.all.some(n => n.tagName === 'A' && n.attrs.href === '/contact.html?topic=credits'));
+  assert.doesNotMatch(t, /null|undefined|\[object/);
+  assert.match(o.overview.text, /150/);
+});
+
+test('Credits tab: one Buy button per pack when online, enabled for read-only members', async () => {
+  for (const ro of [false, true]) {
+    const c = CREDITS(); c.online = true; c.packs = [{ credits: 1000, price_paise: 19900 }];
+    const o = await run(ro, { credits: c });
+    const bs = o.credits.all.filter(n => n.tagName === 'BUTTON' && n.textContent === '1000 credits for ₹199');
+    assert.equal(bs.length, 1); assert.ok(!bs[0].disabled, 'buy enabled, readOnly=' + ro);
+    assert.doesNotMatch(o.credits.text, /write to me from the Contact page/);
+  }
+});
+
+test('Credits tab: null next grant and empty ledger render without null', async () => {
+  const c = CREDITS(); c.next_grant_at = null; c.ledger = [];
+  const o = await run(false, { credits: c });
+  assert.doesNotMatch(o.credits.text, /null|undefined|\[object/);
+  assert.match(o.credits.text, /No monthly credits on your current plan./);
+});
+
+test('Overview credits tile shows the negative number and Buy credits note', async () => {
+  const o = await run(false, { overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: false, credits: -5 } });
+  assert.match(o.overview.text, /-5/); assert.match(o.overview.text, /Buy credits to continue./);
 });

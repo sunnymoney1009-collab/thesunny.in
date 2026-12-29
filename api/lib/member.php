@@ -27,7 +27,7 @@ function catalogue(): array {
 function plans_public(): array {
   $titles = db()->query('SELECT slug, title FROM projects')->fetchAll(PDO::FETCH_KEY_PAIR);
   $out = [];
-  foreach (db()->query('SELECT id, name, price_paise, days, projects_json FROM plans WHERE active = 1 ORDER BY sort, id') as $p) {
+  foreach (db()->query('SELECT id, name, price_paise, days, projects_json FROM plans WHERE active = 1 AND is_trial_plan = 0 ORDER BY sort, id') as $p) {
     $slugs = json_decode($p['projects_json'], true) ?: [];
     $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'price_rupees' => $p['price_paise'] % 100 ? round($p['price_paise'] / 100, 2) : intdiv((int)$p['price_paise'], 100),
               'price_paise' => (int)$p['price_paise'], 'days' => (int)$p['days'], 'projects' => array_values(array_filter(array_map(fn($s) => $titles[$s] ?? null, $slugs)))];

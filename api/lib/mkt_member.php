@@ -1,7 +1,7 @@
 <?php
 // Marketing agent for members: workspace registry and the one guard every /api/mkt/my/* route goes through.
 
-function mkt_ws_max_brands(int $uid): int { return 1; }
+function mkt_ws_max_brands(int $uid): int { return mkt_user_limits($uid)['mkt_max_brands']; }
 
 function mkt_ws_list(int $uid): array {
   $st = db()->prepare("SELECT id, name, status, created_at FROM mkt_workspaces WHERE user_id = ? AND status != 'deleted' ORDER BY id");
@@ -46,7 +46,9 @@ function mkt_member_guard(bool $post, bool $need_ws = true): array {
   } elseif ($own) $row = $own[0];
   if ($row) $ws = $row['id'];
   elseif ($need_ws) json_out(['ok' => false, 'need' => 'onboarding'], 409);
-  $ro = ($row && $row['status'] === 'suspended') || $acc['state'] === 'expired';
+  try { mkt_credit_tick((int)$u['id']); } catch (Throwable $e) { error_log('mkt credit tick: ' . $e->getMessage()); }
+  // Expired plans stay writable while purchased credits remain (spec 6.2, decision 2b).
+  $ro = ($row && $row['status'] === 'suspended') || ($acc['state'] === 'expired' && mkt_balance((int)$u['id'])['paid'] <= 0);
   if ($ws !== null) mkt_ws_use($ws);
   return ['user' => $u, 'ws' => $ws, 'read_only' => $ro, 'access' => $acc];
 }
@@ -119,7 +121,23 @@ function mkt_member_overview(array $g): array {
       'website' => (string)mkt_setting('website_url', ''), 'website_verified' => (bool)mkt_db()->query("SELECT 1 FROM websites WHERE kind = 'primary' AND verified_at IS NOT NULL")->fetchColumn()],
     'connections' => ['meta' => mkt_conn('meta')['connected'], 'google' => mkt_conn('google')['connected']],
     'campaigns' => $o['campaigns'], 'posts' => $o['pieces'] - $o['videos'], 'videos' => $o['videos'], 'pending' => $o['pending'], 'posted_month' => $o['posted_month'],
-    'credits' => null, 'access' => mkt_member_access($g['access']), 'read_only' => $g['read_only']];
+    'credits' => mkt_balance((int)$g['user']['id'])['total'], 'access' => mkt_member_access($g['access']), 'read_only' => $g['read_only']];
+}
+
+function mkt_member_credits(array $g): array {
+  $uid = (int)$g['user']['id']; $pl = mkt_user_plan($uid);
+  $st = db()->prepare('SELECT at, delta, kind, bucket, usage, note FROM credit_ledger WHERE user_id = ? ORDER BY id DESC LIMIT 50'); $st->execute([$uid]);
+  // an admin's note is for admins only: members see a fixed text
+  $ledger = array_map(fn($r) => ['at' => (int)$r['at'], 'delta' => (int)$r['delta'], 'kind' => $r['kind'], 'bucket' => $r['bucket'], 'usage' => $r['usage'],
+    'note' => $r['kind'] === 'admin' ? 'Adjusted by thesunny.in' : (string)$r['note']], $st->fetchAll());
+  $at = mkt_user_row($uid)['mkt_grant_at'] ?? null;
+  // no next grant to show when the current plan has no monthly credits
+  $entitled = in_array($g['access']['state'], ['trial', 'active'], true) && (int)($pl['plan']['mkt_credits_month'] ?? 0) > 0;
+  $online = pay_online();
+  $packs = $online ? mkt_credit_packs() : [];
+  return ['ok' => true, 'balance' => mkt_balance($uid), 'next_grant_at' => ($entitled && $at !== null) ? (int)$at + MKT_GRANT_DAYS * 86400 : null,
+    'plan' => ['name' => (string)$pl['plan']['name'], 'paid' => $pl['paid']], 'limits' => mkt_user_limits($uid), 'usage' => mkt_credit_usage($uid, 6), 'ledger' => $ledger,
+    'storage' => ['used' => mydata_ws_usage_bytes(), 'cap' => mkt_ws_storage_mb() * 1048576], 'packs' => array_values($packs), 'online' => $online];
 }
 
 // path => handler
@@ -127,6 +145,7 @@ function mkt_member_get_routes(): array {
   return [
     '/api/mkt/my/workspaces' => mkt_member_route('mkt_member_workspaces', false, false),
     '/api/mkt/my/overview' => mkt_member_route('mkt_member_overview', false),
+    '/api/mkt/my/credits' => mkt_member_route('mkt_member_credits', false),
     '/api/mkt/my/brand' => mkt_member_route('mkt_member_brand_get', false),
     '/api/mkt/my/websites' => mkt_member_route('mkt_member_sites', false),
     '/api/mkt/my/kb' => mkt_member_route('mkt_member_kb_list', false),
@@ -134,11 +153,38 @@ function mkt_member_get_routes(): array {
     '/api/mkt/my/mydata-file' => mkt_member_route('mkt_member_mydata_file', false),
   ];
 }
+function mkt_member_credits_order(array $g): array {
+  $u = $g['user']; $uid = (int)$u['id'];
+  if (!pay_online()) return ['ok' => false, 'msg' => 'Online payment is not open yet. Use the contact form and I will add credits for you.'];
+  $i = body()['pack'] ?? null; $packs = mkt_credit_packs();
+  if (!(is_int($i) || (is_string($i) && ctype_digit($i))) || !isset($packs[(int)$i])) json_out(['ok' => false, 'msg' => 'This credit pack is not available.'], 422);
+  $key = 'mkt-credit-order:' . $uid;
+  if (rate_count($key, 3600) >= 10) json_out(['ok' => false, 'msg' => 'Too many tries. Please wait an hour.'], 429);
+  rate_hit($key);
+  $p = $packs[(int)$i];
+  $o = rzp_api('POST', '/orders', ['amount' => $p['price_paise'], 'currency' => 'INR', 'receipt' => 'u' . $uid . '-c' . $p['credits'] . '-' . now(),
+    'notes' => ['user_id' => (string)$uid, 'kind' => 'credits', 'credits' => (string)$p['credits']]]);
+  if (!$o) return ['ok' => false, 'msg' => 'Payment could not start. Please try again in a minute.'];
+  db()->prepare("INSERT INTO credit_orders (user_id, credits, amount_paise, ref, status, created_at) VALUES (?,?,?,?,'created',?)")
+    ->execute([$uid, $p['credits'], $p['price_paise'], $o['id'], now()]);
+  return ['ok' => true, 'key_id' => setting('rzp_key_id'), 'order_id' => $o['id'], 'amount' => $p['price_paise'], 'currency' => 'INR', 'credits' => $p['credits'], 'name' => $u['name'], 'email' => $u['email']];
+}
+function mkt_member_credits_verify(array $g): array {
+  $in = body(); $o = str_in($in, 'razorpay_order_id', 60); $p = str_in($in, 'razorpay_payment_id', 60); $sig = str_in($in, 'razorpay_signature', 128);
+  $secret = (string)setting('rzp_key_secret', '');
+  if ($secret === '' || $o === '' || $p === '' || !hash_equals(hash_hmac('sha256', "$o|$p", $secret), $sig))
+    return ['ok' => false, 'msg' => 'Payment could not be confirmed. If money was taken, it will be confirmed automatically in a few minutes, or write to me.'];
+  if (!mkt_credit_order_grant($o, $p, (int)$g['user']['id'])) return ['ok' => false, 'msg' => 'Payment does not match your account. Please write to me.'];
+  $st = db()->prepare('SELECT credits FROM credit_orders WHERE ref = ?'); $st->execute([$o]);
+  return ['ok' => true, 'msg' => 'Payment received. ' . (int)$st->fetchColumn() . ' credits added.'];
+}
+
 function mkt_member_post_routes(): array {
   return ['/api/mkt/my/onboard' => mkt_member_route('mkt_member_onboard', true, false), '/api/mkt/my/brand' => mkt_member_route('mkt_member_brand_save', true),
     '/api/mkt/my/website-add' => mkt_member_route('mkt_member_site_add', true), '/api/mkt/my/website-verify' => mkt_member_route('mkt_member_site_verify', true),
     '/api/mkt/my/website-delete' => mkt_member_route('mkt_member_site_delete', true),
     '/api/mkt/my/kb-refresh' => mkt_member_route('mkt_member_kb_refresh', true),
     '/api/mkt/my/mydata-note' => mkt_member_route('mkt_member_mydata_note', true), '/api/mkt/my/mydata-note-delete' => mkt_member_route('mkt_member_mydata_note_delete', true),
-    '/api/mkt/my/mydata-upload' => mkt_member_route('mkt_member_mydata_upload', true), '/api/mkt/my/mydata-file-delete' => mkt_member_route('mkt_member_mydata_file_delete', true)];
+    '/api/mkt/my/mydata-upload' => mkt_member_route('mkt_member_mydata_upload', true), '/api/mkt/my/mydata-file-delete' => mkt_member_route('mkt_member_mydata_file_delete', true),
+    '/api/mkt/my/credits-order' => mkt_member_route('mkt_member_credits_order', true, true, false), '/api/mkt/my/credits-verify' => mkt_member_route('mkt_member_credits_verify', true, true, false)];
 }

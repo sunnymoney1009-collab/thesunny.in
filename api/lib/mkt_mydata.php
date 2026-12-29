@@ -267,27 +267,48 @@ function mydata_store(string $tmp, int $size, string $orig): array {
   $dir = mydata_root();
   if (!is_dir($dir)) return mkt_admin_fail('My Data folder is not available.');
   $file = bin2hex(random_bytes(16)) . '.' . $ext;
-  if ($kind === 'image' && mkt_ws_current() > 0) {
+  $reenc = $kind === 'image' && $member;
+  if ($reenc) {
     $dim = @getimagesize($tmp);
     if (!$dim || $dim[0] < 1 || $dim[1] < 1) return mkt_admin_fail('This image could not be read.');
     if ($dim[0] * $dim[1] > 16000000) return mkt_admin_fail('Image is too large (16 megapixels max). Please resize it.');
-    if (!mydata_reencode($tmp, $ext, "$dir/$file")) return mkt_admin_fail('This image could not be read.');
-    @unlink($tmp);
-  } elseif (!@move_uploaded_file($tmp, "$dir/$file") && !(!empty($GLOBALS['TS_TEST']) && @rename($tmp, "$dir/$file"))) return mkt_admin_fail('Could not save the file.');
-  @chmod("$dir/$file", 0640);
-  $db = mkt_db(); $bytes = filesize("$dir/$file");
-  if ($kind === 'video') {
-    $db->prepare('INSERT INTO mydata_videos (name, path, bytes, created_at) VALUES (?,?,?,?)')->execute([mydata_clean_name($orig), $file, $bytes, now()]);
-    return ['ok' => true, 'id' => (int)$db->lastInsertId(), 'kind' => 'video'];
   }
-  $db->prepare('INSERT INTO mydata_files (kind, doc_type, name, path, bytes, text_status, created_at) VALUES (?,?,?,?,?,?,?)')
-    ->execute([$kind, $doc, mydata_clean_name($orig), $file, $bytes, $doc === 'pdf' ? 'queued' : ($text !== null ? 'done' : 'none'), now()]);
-  $id = (int)$db->lastInsertId();
+  $db = mkt_db();
+  // Member workspaces: usage check, file move and insert are one step, so two uploads cannot both slip under the cap.
+  if ($member) $db->exec('BEGIN IMMEDIATE');
+  $moved = false;
+  try {
+    if ($member && mydata_ws_usage_bytes() + max($size, filesize($tmp)) > mkt_ws_storage_mb() * 1048576) {
+      $db->exec('ROLLBACK'); return mkt_admin_fail('Your storage is full (' . mkt_ws_storage_mb() . ' MB). Delete some files first.');
+    }
+    if ($reenc) {
+      if (!mydata_reencode($tmp, $ext, "$dir/$file")) { if ($member) $db->exec('ROLLBACK'); return mkt_admin_fail('This image could not be read.'); }
+      @unlink($tmp);
+    } elseif (!@move_uploaded_file($tmp, "$dir/$file") && !(!empty($GLOBALS['TS_TEST']) && @rename($tmp, "$dir/$file"))) {
+      if ($member) $db->exec('ROLLBACK'); return mkt_admin_fail('Could not save the file.');
+    }
+    $moved = true;
+    @chmod("$dir/$file", 0640);
+    $bytes = filesize("$dir/$file");
+    if ($kind === 'video') {
+      $db->prepare('INSERT INTO mydata_videos (name, path, bytes, created_at) VALUES (?,?,?,?)')->execute([mydata_clean_name($orig), $file, $bytes, now()]);
+      $vid = (int)$db->lastInsertId();
+      if ($member) $db->exec('COMMIT');
+      return ['ok' => true, 'id' => $vid, 'kind' => 'video'];
+    }
+    $db->prepare('INSERT INTO mydata_files (kind, doc_type, name, path, bytes, text_status, created_at) VALUES (?,?,?,?,?,?,?)')
+      ->execute([$kind, $doc, mydata_clean_name($orig), $file, $bytes, $doc === 'pdf' ? 'queued' : ($text !== null ? 'done' : 'none'), now()]);
+    $id = (int)$db->lastInsertId();
+    if ($member) $db->exec('COMMIT');
+  } catch (Throwable $e) {
+    if ($member) { try { $db->exec('ROLLBACK'); } catch (PDOException $x) {} }
+    if ($moved && is_file("$dir/$file")) unlink("$dir/$file"); // the row never landed, so the file must not stay
+    throw $e;
+  }
   if ($doc === 'pdf') job_add('mydata_pdf', ['file_id' => $id]);
   if ($text !== null) kb_upsert("manual:pdf:$id", mydata_clean_name($orig), $text, [], 'manual');
   return ['ok' => true, 'id' => $id, 'kind' => $kind];
 }
-
 function mydata_upload($f): array {
   $mb = mkt_ws_current() > 0 ? 50 : 10;
   if (!$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) return mkt_admin_fail("File is larger than $mb MB.");

@@ -43,6 +43,27 @@ SQL);
   $db->exec('CREATE INDEX IF NOT EXISTS payments_ref ON payments (ref)');
   migrate_accounts($db);
   migrate_sso($db);
+  migrate_credits($db);
+}
+
+// M3: marketing plan limits, credit ledger and credit orders. Additive only.
+function migrate_credits(PDO $db): void {
+  foreach (['mkt_credits_month' => 0, 'mkt_max_brands' => 1, 'mkt_max_websites' => 1, 'mkt_max_social' => 1, 'mkt_video_month' => 0, 'mkt_storage_mb' => 500, 'mkt_yt_per_day' => 0, 'mkt_analytics' => 0, 'is_trial_plan' => 0] as $c => $d)
+    add_column_once($db, 'plans', $c, "INTEGER NOT NULL DEFAULT $d");
+  add_column_once($db, 'users', 'mkt_credits', 'INTEGER NOT NULL DEFAULT 0');
+  add_column_once($db, 'users', 'mkt_credits_month', 'INTEGER NOT NULL DEFAULT 0');
+  add_column_once($db, 'users', 'mkt_grant_at', 'INTEGER');
+  $db->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS credit_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, delta INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('grant','purchase','spend','refund','admin','expire')),
+  bucket TEXT NOT NULL CHECK (bucket IN ('month','paid')), usage TEXT, ref TEXT, note TEXT NOT NULL DEFAULT '',
+  real_inr REAL NOT NULL DEFAULT 0, ws INTEGER, at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS credit_ledger_ref ON credit_ledger (ref, bucket) WHERE ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS credit_ledger_user_at ON credit_ledger (user_id, at);
+CREATE TABLE IF NOT EXISTS credit_orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, credits INTEGER NOT NULL, amount_paise INTEGER NOT NULL,
+  ref TEXT NOT NULL UNIQUE, pay_id TEXT, status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid')),
+  created_at INTEGER NOT NULL, paid_at INTEGER);
+SQL);
 }
 
 // Phase 4: SSO into real per-customer apps. One tenant per user+project; grants are one-time, stored hashed.
@@ -57,9 +78,13 @@ SQL);
 }
 
 // Phase 3: accounts. Guarded ADD COLUMNs plus new tables (several are only used by later tasks).
+// A concurrent migrate (worker start + first web request) may add the column between the check and the ALTER: that
+// "duplicate column" error is fine once the column is confirmed to exist (same as mkt_add_column); others are rethrown.
 function add_column_once(PDO $db, string $table, string $col, string $def): void {
-  $cols = array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name');
-  if (!in_array($col, $cols, true)) $db->exec("ALTER TABLE $table ADD COLUMN $col $def");
+  $has = fn() => in_array($col, array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name'), true);
+  if ($has()) return;
+  try { $db->exec("ALTER TABLE $table ADD COLUMN $col $def"); }
+  catch (PDOException $e) { if (stripos($e->getMessage(), 'duplicate column') === false || !$has()) throw $e; }
 }
 function migrate_accounts(PDO $db): void {
   add_column_once($db, 'users', 'mobile', 'TEXT');
@@ -192,6 +217,10 @@ function seed(PDO $db): void {
     $ins->execute(['Monthly', 49900, 30, json_encode($demos), 1]);
     $ins->execute(['Yearly', 499900, 365, json_encode($demos), 2]);
   }
+  // Free/trial plan for the marketing agent: hidden (active 0), applied automatically, never sold.
+  if (!(int)$db->query('SELECT COUNT(*) FROM plans WHERE is_trial_plan = 1')->fetchColumn())
+    $db->prepare("INSERT INTO plans (name, price_paise, days, projects_json, active, sort, is_trial_plan, mkt_credits_month, mkt_max_brands, mkt_max_websites, mkt_max_social, mkt_video_month, mkt_storage_mb, mkt_yt_per_day, mkt_analytics)
+      VALUES ('Free/trial', 0, 30, '[\"marketing-agent\"]', 0, 99, 1, 100, 1, 1, 1, 2, 500, 0, 0)")->execute();
   if (!(int)$db->query('SELECT COUNT(*) FROM projects')->fetchColumn()) {
     $ins = $db->prepare('INSERT INTO projects (slug, title, kind, blurb, logo, host, sort, trial_eligible, updated_at) VALUES (?,?,?,?,?,?,?,?,0)');
     $rows = [

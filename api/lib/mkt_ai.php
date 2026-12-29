@@ -11,8 +11,9 @@ class ProviderException extends RuntimeException {
 const MKT_AI_EST = ['json' => 0.30, 'image' => 0.05, 'voice' => 0.02]; // USD pre-flight estimate per call
 
 function ai_cost_log(string $task, string $provider, string $model, int $in, int $out, float $usd, bool $ok, string $err = '', ?int $cid = null): void {
-  mkt_db()->prepare('INSERT INTO ai_calls (campaign_id, task, provider, model, tokens, cost, ok, error, at) VALUES (?,?,?,?,?,?,?,?,?)')
-    ->execute([$cid, $task, $provider, mb_substr($model, 0, 60), $in + $out, $usd, $ok ? 1 : 0, $err === '' ? null : mb_substr(mkt_redact($err), 0, 500), now()]);
+  $job = isset($GLOBALS['MKT_JOB_ID']) ? (int)$GLOBALS['MKT_JOB_ID'] : null; // set by the worker while a job runs (credit settle)
+  mkt_db()->prepare('INSERT INTO ai_calls (campaign_id, task, provider, model, tokens, cost, ok, error, at, job_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    ->execute([$cid, $task, $provider, mb_substr($model, 0, 60), $in + $out, $usd, $ok ? 1 : 0, $err === '' ? null : mb_substr(mkt_redact($err), 0, 500), now(), $job]);
   if ($cid && $ok && $usd > 0) mkt_db()->prepare('UPDATE campaigns SET budget_used = budget_used + ? WHERE id = ?')->execute([$usd, $cid]);
 }
 
@@ -28,7 +29,12 @@ function budget_left_usd(): float {
   return $cap - (float)$st->fetchColumn();
 }
 
+// Member workspaces (w > 0) are bounded by the platform cap on all member spend; budget_inr_month limits workspace 0 only.
 function budget_check(float $estimate_usd): void {
+  if (mkt_ws_current() > 0) {
+    if (mkt_platform_spent_inr() >= (float)mkt_credit_setting('mkt_platform_cap_inr_month')) throw new BudgetException(MKT_PLATFORM_BUSY);
+    return;
+  }
   $left = budget_left_usd();
   if ($left < $estimate_usd) throw new BudgetException(sprintf('Monthly AI budget used up (%.2f USD left, %.2f needed).', max(0, $left), $estimate_usd));
 }

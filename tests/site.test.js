@@ -291,7 +291,7 @@ test('marketing-agent page is noindex and loads mkt.js', () => {
 });
 
 test('marketing-agent page loads mkt.js v21.5 with connections, My Data and posting status', () => {
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.6"/);
   const js = read('js/mkt.js');
   for (const s of ['oauth/meta/start', 'oauth/google/start', 'mydata-upload', 'pub-retry', 'pub-cancel', 'Check this', 'My Data', 'Posted this month', 'Copy caption'])
     assert.ok(js.includes(s), s);
@@ -313,8 +313,8 @@ test('member marketing dashboard page', () => {
   const h = read('marketing-agent/dashboard/index.html');
   assert.match(h, /<meta name="robots" content="noindex, nofollow">/);
   assert.match(h, /data-mode="member"/);
-  assert.match(h, /\/js\/mkt\.js\?v=21\.5"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
+  assert.match(h, /\/js\/mkt\.js\?v=21.6"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.6"/);
   const js = read('js/mkt.js');
   for (const s of ["'/api/mkt/my/'", "'onboard'", "'workspaces'", 'Not verified yet', 'Software & IT']) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
@@ -325,6 +325,11 @@ test('member dashboard M2 tabs', () => {
   const js = read('js/mkt.js');
   for (const s of ["'brand'", "'websites'", "'website-verify'", "'kb-refresh'", "'mydata-upload'", 'thesunny-verify', '.docx', "type: 'color'", "'mydata-file'"]) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
-  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.5"/);
+  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21.6"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.6"/);
+});
+
+test('admin credit note field says it is shown only to admins', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'site/js/admin.js'), 'utf8');
+  assert.match(js, /<label>Note \(shown only to admins\) <input name="note"/);
 });

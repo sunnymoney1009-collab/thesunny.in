@@ -4,7 +4,18 @@
 
 function mkt_ws_use(int $w): void {
   if ($w < 0) throw new InvalidArgumentException('workspace id must be 0 or more');
-  if (!isset($GLOBALS['TS_MKT_WS']) || $GLOBALS['TS_MKT_WS'] !== $w) unset($GLOBALS['TS_MKT_PDO']);
+  $cur = $GLOBALS['TS_MKT_WS'] ?? null;
+  if ($cur !== $w) {
+    // Workspace 0's PDO is parked while another workspace is selected and handed back on return, so the worker does not
+    // reopen and migrate it every round. It is only handed back for the path it was opened on. Member PDOs are reopened.
+    $path0 = getenv('TS_MKT_DB') ?: '/var/www/data/marketing.sqlite';
+    if ($cur === 0 && !empty($GLOBALS['TS_MKT_PDO'])) $GLOBALS['TS_MKT_PDO0'] = ['path' => $path0, 'pdo' => $GLOBALS['TS_MKT_PDO']];
+    unset($GLOBALS['TS_MKT_PDO']);
+    if ($w === 0 && isset($GLOBALS['TS_MKT_PDO0'])) {
+      if ($GLOBALS['TS_MKT_PDO0']['path'] === $path0) $GLOBALS['TS_MKT_PDO'] = $GLOBALS['TS_MKT_PDO0']['pdo'];
+      unset($GLOBALS['TS_MKT_PDO0']);
+    }
+  }
   $GLOBALS['TS_MKT_WS'] = $w;
 }
 

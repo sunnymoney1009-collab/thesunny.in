@@ -99,3 +99,21 @@ Owner-facing setup (Meta App, Google OAuth, Settings → Connections) is in `dep
 2. Sync `api/`, `www/`, `mkt-src/worker/`, copy compose and `php/Dockerfile` with `cp`, and in the same step run `docker compose build php mkt && docker compose up -d php web mkt` (the worker image bakes `run.php`; it must be rebuilt together with the `api/lib` sync).
 3. `cp` `nginx.conf` (never `mv`), then `docker exec thesunny-web nginx -t && docker restart thesunny-web`. Copy `thesunny.conf` into Mailcow, then `nginx -t` and `nginx -s reload` in the nginx-mailcow container, so the 52m `/api/mkt/my/mydata-upload` location is live in both.
 4. Post-checks: `docker logs thesunny-mkt` shows worker rounds without errors (no PHP fatals or crash loop), and `docker exec thesunny-mkt php /app/worker/tests/render_test.php` still passes for workspace 0. Smoke-test the owner dashboard, then a member account: save a brand, add and verify a website, upload a note, an image and a PDF.
+
+## M3 (credits, plan limits, credit packs) — operator notes
+- No new containers and no new nginx locations. Members get a Credits tab on `/marketing-agent/dashboard/` (`mkt.js?v=21.6`). Workspace 0 (the owner) is never metered or limited by plans.
+- `app.sqlite` is migrated additively by the web app and by the worker at start (`migrate_credits`): new tables and columns only, nothing dropped or renamed.
+- Online pay stays OFF until the owner turns `online_pay` on. With it off, members see "To buy credits, write to me from the Contact page." instead of Buy buttons.
+
+### Deploy order (M3)
+1. Back up first, as in M2: `data/app.sqlite`, `data/marketing.sqlite` and `data/mkt/` (all `w<N>.sqlite`).
+2. Same order as M2: sync `api/`, `www/`, `mkt-src/worker/`, copy compose and `php/Dockerfile` with `cp`, then `docker compose build php mkt && docker compose up -d php web mkt` in the same step (the worker image bakes `run.php`).
+3. `docker logs thesunny-mkt` shows worker rounds without PHP fatals.
+
+### After deploy
+1. In /admin, check the Free/trial plan and set the credit settings (credit value, margin, fixed prices, platform cap, credit packs).
+2. Grant test credits to a beta member (with a note) and check their Credits tab: balance split, next grant date, usage and the last 50 ledger rows.
+3. Keep online pay OFF until the owner decides.
+
+### Rollback
+Restore the previous code (same order as deploy). The new tables and columns are simply ignored by the old code.
