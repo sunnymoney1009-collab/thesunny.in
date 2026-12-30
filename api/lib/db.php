@@ -1,6 +1,16 @@
 <?php
 // SQLite storage for the membership platform. File lives outside the web root (TS_DB, default /var/www/data/app.sqlite).
 
+// Begins a write transaction (BEGIN IMMEDIATE) and returns true, or returns false when one is already open on $db.
+// Before PHP 8.4, PDO::inTransaction() does not see a transaction begun with exec('BEGIN ...'), so SQLite's own error is the check.
+function db_begin_immediate(PDO $db): bool {
+  if ($db->inTransaction()) return false;
+  try { $db->exec('BEGIN IMMEDIATE'); return true; }
+  catch (PDOException $e) { if (str_contains($e->getMessage(), 'within a transaction')) return false; throw $e; }
+}
+// ROLLBACK that is a no-op when nothing is open (no PDO::inTransaction() check, see db_begin_immediate).
+function db_rollback_quiet(PDO $db): void { try { $db->exec('ROLLBACK'); } catch (PDOException $e) {} }
+
 function db(): PDO {
   if (!empty($GLOBALS['TS_PDO'])) return $GLOBALS['TS_PDO'];
   $path = getenv('TS_DB') ?: '/var/www/data/app.sqlite';
@@ -26,6 +36,15 @@ CREATE TABLE IF NOT EXISTS mail_log (id INTEGER PRIMARY KEY, user_id INTEGER NOT
 CREATE TABLE IF NOT EXISTS sessions (id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS rate (key TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_key ON rate (key, ts);
+CREATE TABLE IF NOT EXISTS mkt_workspaces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','deleted')),
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS mkt_workspaces_user ON mkt_workspaces (user_id);
 SQL);
   migrate_projects($db);
   // Phase 2: Razorpay payment id on payments (added to existing databases once)
@@ -34,6 +53,39 @@ SQL);
   $db->exec('CREATE INDEX IF NOT EXISTS payments_ref ON payments (ref)');
   migrate_accounts($db);
   migrate_sso($db);
+  migrate_credits($db);
+  migrate_mkt_oauth($db);
+}
+
+// M5: member OAuth state (single-use, bound to workspace + member session) and the Meta user -> workspace map. Additive only.
+function migrate_mkt_oauth(PDO $db): void {
+  $db->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS mkt_oauth_states (hash TEXT PRIMARY KEY, w INTEGER NOT NULL, user_id INTEGER NOT NULL, p TEXT NOT NULL, sid_hash TEXT NOT NULL, exp INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mkt_meta_users (fb_user_id TEXT NOT NULL, w INTEGER NOT NULL, PRIMARY KEY (fb_user_id, w));
+CREATE TABLE IF NOT EXISTS mkt_deletions (code TEXT PRIMARY KEY, at INTEGER NOT NULL, workspaces INTEGER NOT NULL, status TEXT NOT NULL);
+SQL);
+  foreach (["lapsed_at", "lapse_warned_at", "purged_at"] as $c) add_column_once($db, "mkt_workspaces", $c, "INTEGER"); // M6: lapse clock, 180-day warning, purge time
+}
+
+// M3: marketing plan limits, credit ledger and credit orders. Additive only.
+function migrate_credits(PDO $db): void {
+  foreach (['mkt_credits_month' => 0, 'mkt_max_brands' => 1, 'mkt_max_websites' => 1, 'mkt_max_social' => 1, 'mkt_video_month' => 0, 'mkt_storage_mb' => 500, 'mkt_yt_per_day' => 0, 'mkt_analytics' => 0, 'is_trial_plan' => 0] as $c => $d)
+    add_column_once($db, 'plans', $c, "INTEGER NOT NULL DEFAULT $d");
+  add_column_once($db, 'users', 'mkt_credits', 'INTEGER NOT NULL DEFAULT 0');
+  add_column_once($db, 'users', 'mkt_credits_month', 'INTEGER NOT NULL DEFAULT 0');
+  add_column_once($db, 'users', 'mkt_grant_at', 'INTEGER');
+  $db->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS credit_ledger (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, delta INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('grant','purchase','spend','refund','admin','expire')),
+  bucket TEXT NOT NULL CHECK (bucket IN ('month','paid')), usage TEXT, ref TEXT, note TEXT NOT NULL DEFAULT '',
+  real_inr REAL NOT NULL DEFAULT 0, ws INTEGER, at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS credit_ledger_ref ON credit_ledger (ref, bucket) WHERE ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS credit_ledger_user_at ON credit_ledger (user_id, at);
+CREATE TABLE IF NOT EXISTS mkt_quota (day_pt TEXT NOT NULL, w INTEGER NOT NULL, units INTEGER NOT NULL DEFAULT 0, uploads INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day_pt, w));
+CREATE TABLE IF NOT EXISTS credit_orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, credits INTEGER NOT NULL, amount_paise INTEGER NOT NULL,
+  ref TEXT NOT NULL UNIQUE, pay_id TEXT, status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid')),
+  created_at INTEGER NOT NULL, paid_at INTEGER);
+SQL);
 }
 
 // Phase 4: SSO into real per-customer apps. One tenant per user+project; grants are one-time, stored hashed.
@@ -48,9 +100,13 @@ SQL);
 }
 
 // Phase 3: accounts. Guarded ADD COLUMNs plus new tables (several are only used by later tasks).
+// A concurrent migrate (worker start + first web request) may add the column between the check and the ALTER: that
+// "duplicate column" error is fine once the column is confirmed to exist (same as mkt_add_column); others are rethrown.
 function add_column_once(PDO $db, string $table, string $col, string $def): void {
-  $cols = array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name');
-  if (!in_array($col, $cols, true)) $db->exec("ALTER TABLE $table ADD COLUMN $col $def");
+  $has = fn() => in_array($col, array_column($db->query("PRAGMA table_info($table)")->fetchAll(), 'name'), true);
+  if ($has()) return;
+  try { $db->exec("ALTER TABLE $table ADD COLUMN $col $def"); }
+  catch (PDOException $e) { if (stripos($e->getMessage(), 'duplicate column') === false || !$has()) throw $e; }
 }
 function migrate_accounts(PDO $db): void {
   add_column_once($db, 'users', 'mobile', 'TEXT');
@@ -183,6 +239,10 @@ function seed(PDO $db): void {
     $ins->execute(['Monthly', 49900, 30, json_encode($demos), 1]);
     $ins->execute(['Yearly', 499900, 365, json_encode($demos), 2]);
   }
+  // Free/trial plan for the marketing agent: hidden (active 0), applied automatically, never sold.
+  if (!(int)$db->query('SELECT COUNT(*) FROM plans WHERE is_trial_plan = 1')->fetchColumn())
+    $db->prepare("INSERT INTO plans (name, price_paise, days, projects_json, active, sort, is_trial_plan, mkt_credits_month, mkt_max_brands, mkt_max_websites, mkt_max_social, mkt_video_month, mkt_storage_mb, mkt_yt_per_day, mkt_analytics)
+      VALUES ('Free/trial', 0, 30, '[\"marketing-agent\"]', 0, 99, 1, 100, 1, 1, 1, 2, 500, 0, 0)")->execute();
   if (!(int)$db->query('SELECT COUNT(*) FROM projects')->fetchColumn()) {
     $ins = $db->prepare('INSERT INTO projects (slug, title, kind, blurb, logo, host, sort, trial_eligible, updated_at) VALUES (?,?,?,?,?,?,?,?,0)');
     $rows = [
@@ -198,6 +258,8 @@ function seed(PDO $db): void {
     foreach ($rows as $r) $ins->execute([...$r, $r[2] === 'demo' ? 1 : 0]);
     seed_project_content($db); // once, with the rows; never re-run, so the owner's edits stay
   }
+  // Marketing agent catalogue entry: hidden until the admin publishes it. Outside the empty check so live DBs get it too.
+  $db->exec("INSERT OR IGNORE INTO projects (slug, title, kind, blurb, host, published, trial_eligible, sort, updated_at) VALUES ('marketing-agent', 'AI Marketing Agent', 'saas', 'Posts, reels and videos from your website, approved by you by email.', 'thesunny.in', 0, 1, 20, 0)");
   $db->exec("INSERT OR IGNORE INTO settings (key, value) VALUES ('trial_days','90'), ('reminders','on'), ('trial_mode','account')");
 }
 

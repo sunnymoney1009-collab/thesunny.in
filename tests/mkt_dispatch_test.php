@@ -159,21 +159,6 @@ function test_dispatch_app_pdo_is_read_only() {
   } finally { dispatch_unfake(); @unlink($f); }
 }
 
-function test_dispatch_no_social_api_hosts_in_code() {
-  $root = str_replace("\\", "/", dirname(__DIR__));
-  $files = glob("$root/api/lib/mkt_*.php");
-  $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/worker", FilesystemIterator::SKIP_DOTS));
-  foreach ($it as $f) {
-    $p = str_replace('\\', '/', $f->getPathname());
-    if (str_contains($p, '/worker/vendor/')) continue;
-    if (str_ends_with($p, '.php')) $files[] = $p;
-  }
-  assert_true(count($files) >= 10, 'scanned the libs');
-  assert_true(in_array("$root/worker/run.php", array_map(fn($p) => str_replace('\\', '/', $p), $files), true), 'run.php scanned');
-  foreach ($files as $f)
-    assert_eq(0, preg_match('~graph\.facebook\.com|googleapis\.com/upload/youtube|instagram\.com~i', file_get_contents($f)), "social API host in $f");
-}
-
 // ---------- IMAP (pure parts) ----------
 
 function imap_test_raw(array $o = []): array {
@@ -363,8 +348,9 @@ function test_providers_campaign_task_gets_32k_tokens_and_streams() {
   assert_true(str_contains($src, 'provider_gemini_json($system, $prompt, $schema, $max)'), 'gemini gets the same cap');
 }
 
-// Phase 1 never publishes: no social upload / Graph API host anywhere in api/ or worker/ (vendor excluded).
-function test_no_social_publish_hosts_in_api_or_worker() {
+// Posting hosts live only in the publishers and the connect/import code. Only these files may name them, and each exempt file
+// still may not name the other platform's upload host. Nothing publishes except through pub_run (approve -> publish job).
+function test_no_publish_without_approve_grep() {
   $root = dirname(__DIR__); $files = [];
   foreach (['api', 'worker'] as $d) {
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/$d", FilesystemIterator::SKIP_DOTS));
@@ -374,10 +360,23 @@ function test_no_social_publish_hosts_in_api_or_worker() {
     }
   }
   assert_true(count($files) >= 30, 'scanned ' . count($files) . ' files');
-  foreach ($files as $f)
-    assert_eq(0, preg_match('~graph\.facebook\.com|youtube\.googleapis\.com/upload|googleapis\.com/upload/youtube|upload\.youtube~i', file_get_contents($f)), "social publish host in $f");
+  $graph = 'graph\.facebook\.com|instagram\.com'; $upload = 'googleapis\.com/upload/youtube|youtube\.googleapis\.com/upload|upload\.youtube';
+  foreach ($files as $f) {
+    $re = match (basename($f)) {
+      'pub_youtube.php' => $graph,
+      'mkt_connect.php', 'pub_meta.php', 'social_import.php' => $upload,
+      default => "$graph|$upload",
+    };
+    $src = file_get_contents($f);
+    assert_eq(0, preg_match("~$re~i", $src), "social API host in $f");
+    // a publish job is queued only by the approve/retry/fail paths (mkt_publish.php) and by the worker (pub_run.php: claim re-queue + orphan sweep)
+    if (!in_array(basename($f), ['mkt_publish.php', 'pub_run.php'], true))
+      assert_eq(0, preg_match("~job_add\(\s*'publish'~", preg_replace('~//[^\n]*~', '', $src)), "job_add publish in $f");
+    // the publishers are called only from pub_run
+    if (!in_array(basename($f), ['pub_run.php', 'pub_meta.php', 'pub_youtube.php'], true))
+      assert_eq(0, preg_match('~(?<!function )\b(meta_publish|yt_publish)\b(?!_)~', preg_replace('~//[^\n]*~', '', $src)), "publisher referenced in $f");
+  }
 }
-
 function test_kb_schedule_date_saved_only_after_the_job_is_queued() {
   $GLOBALS['TS_NOW'] = strtotime('2026-12-26 03:00:00 Asia/Kolkata');
   mkt_db()->exec('ALTER TABLE jobs RENAME TO jobs_gone'); // queueing fails
@@ -388,4 +387,23 @@ function test_kb_schedule_date_saved_only_after_the_job_is_queued() {
   mkt_db()->exec('ALTER TABLE jobs_gone RENAME TO jobs');
   assert_eq(true, mkt_kb_schedule());
   assert_eq('2026-12-26', mkt_setting('kb_refresh_date'));
+}
+
+function test_imap_handle_duplicate_member_mail() {
+  dispatch_unfake(); // a fake left by an earlier test would answer for mkt_route_mail
+  $GLOBALS['TS_NOW'] = 100000; $GLOBALS['MKT_LOG'] = [];
+  mkt_setting_set('owner_emails', 'owner@example.com');
+  $m = mkt_test_member('a@acme.example'); mkt_ws_create($m['id'], 'Acme Tools'); mkt_ws_use(0);
+  $raw = imap_test_raw(['uid' => 7]);
+  $raw['header'] = str_replace(['owner@example.com', '=example.com', '[example.com]'], ['a@acme.example', '=acme.example', '[acme.example]'], $raw['header']);
+  try {
+    assert_eq('Processed', imap_handle($raw));
+    assert_eq(0, mkt_ws_current());
+    assert_eq(0, (int)mkt_db()->query('SELECT COUNT(*) FROM mails')->fetchColumn(), 'nothing in ws0');
+    assert_eq('Processed', imap_handle($raw), 'duplicate kind looked up in ws1');
+    assert_eq(0, mkt_ws_current());
+    mkt_ws_use(1);
+    assert_eq(1, (int)mkt_db()->query('SELECT COUNT(*) FROM mails')->fetchColumn());
+    mkt_ws_use(0);
+  } finally { mkt_ws_use(0); dispatch_unfake(); }
 }

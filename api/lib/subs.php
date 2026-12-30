@@ -80,7 +80,7 @@ function admin_user_detail(int $id): array {
   $l = db()->prepare('SELECT * FROM login_history WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT 50'); $l->execute([$id]);
   $g = db()->prepare('SELECT project_slug, COUNT(*) AS days, SUM(hits) AS hits, MAX(last_at) AS last_at FROM usage WHERE user_id = ? GROUP BY project_slug ORDER BY last_at DESC'); $g->execute([$id]);
   $usage = array_map(fn($r) => ['project_slug' => $r['project_slug'], 'days' => (int)$r['days'], 'hits' => (int)$r['hits'], 'last_at' => (int)$r['last_at']], $g->fetchAll());
-  return ['ok' => true, 'user' => $u, 'subs' => $s->fetchAll(), 'logins' => $l->fetchAll(), 'usage' => $usage, 'admin_slugs' => padmin_slugs($id)];
+  return ['ok' => true, 'user' => $u, 'subs' => $s->fetchAll(), 'logins' => $l->fetchAll(), 'usage' => $usage, 'admin_slugs' => padmin_slugs($id), 'mkt' => mkt_admin_user_box($id)];
 }
 
 // ---- usage ----

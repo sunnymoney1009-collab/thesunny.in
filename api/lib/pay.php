@@ -25,7 +25,7 @@ function pay_order(array $in): array {
   require_csrf();
   if (!pay_online()) return ['ok' => false, 'msg' => 'Online payment is not open yet. Use the contact form and I will set your plan.'];
   if ($u['blocked'] || !$u['verified_at']) return ['ok' => false, 'msg' => 'This account cannot buy a plan.'];
-  $st = db()->prepare('SELECT * FROM plans WHERE id = ? AND active = 1'); $st->execute([(int)($in['plan_id'] ?? 0)]); $p = $st->fetch();
+  $st = db()->prepare('SELECT * FROM plans WHERE id = ? AND active = 1 AND is_trial_plan = 0'); $st->execute([(int)($in['plan_id'] ?? 0)]); $p = $st->fetch();
   if (!$p) return ['ok' => false, 'msg' => 'This plan is not available.'];
   $amt = (int)$p['price_paise'];
   $o = rzp_api('POST', '/orders', ['amount' => $amt, 'currency' => 'INR', 'receipt' => 'u' . $u['id'] . '-p' . $p['id'] . '-' . now(), 'notes' => ['user_id' => (string)$u['id'], 'plan_id' => (string)$p['id']]]);
@@ -48,6 +48,7 @@ function pay_grant(string $orderId, string $payId, ?int $userId = null, ?int $am
     $db->prepare('UPDATE users SET plan_id = ?, plan_ends = ? WHERE id = ?')->execute([$pay['plan_id'], max(now(), $cur) + $days * 86400, $pay['user_id']]);
     $newEnds = max(now(), $cur) + $days * 86400;
     sub_grant_plan((int)$pay['user_id'], (int)$pay['plan_id'], $newEnds); // also lifts an earlier revoke on the plan's projects
+    mkt_grant_now((int)$pay['user_id']);
     $db->prepare("UPDATE payments SET status = 'paid', pay_id = ? WHERE id = ? AND status = 'created'")->execute([$payId, $pay['id']]);
     $db->commit(); return true;
   } catch (Throwable $e) { $db->rollBack(); throw $e; }
@@ -72,6 +73,10 @@ function pay_webhook(string $raw, string $sig): array {
   $j = json_decode($raw, true) ?: [];
   $e = $j['payload']['payment']['entity'] ?? null;
   if (in_array($j['event'] ?? '', ['payment.captured', 'order.paid'], true) && is_array($e) && !empty($e['order_id']))
-    pay_grant((string)$e['order_id'], (string)($e['id'] ?? ''), null, (int)($e['amount'] ?? -1));
+  {
+    $st = db()->prepare('SELECT 1 FROM credit_orders WHERE ref = ?'); $st->execute([(string)$e['order_id']]);
+    if ($st->fetchColumn()) mkt_credit_order_grant((string)$e['order_id'], (string)($e['id'] ?? ''), null, (int)($e['amount'] ?? -1));
+    else pay_grant((string)$e['order_id'], (string)($e['id'] ?? ''), null, (int)($e['amount'] ?? -1));
+  }
   return ['ok' => true];
 }

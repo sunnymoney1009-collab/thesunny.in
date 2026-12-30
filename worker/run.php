@@ -1,5 +1,5 @@
 <?php
-// thesunny-mkt worker: polls the agent mailbox and runs the marketing job queue. Never publishes anything.
+// thesunny-mkt worker: polls the agent mailbox and runs the marketing job queue. Publishes approved posts through pub_run.
 //   php /app/worker/run.php
 // Loop: IMAP every 120 s; up to 10 due jobs per round; kb_refresh queued daily from 02:00 IST; 5 s sleep when idle.
 // SIGTERM / SIGINT finish the current job and exit 0 (run under tini; give `docker stop` time for a render).
@@ -29,16 +29,17 @@ if (function_exists('pcntl_async_signals')) {
 }
 
 try {
+  mkt_ws_use(0); // the worker serves the owner workspace
   mkt_db(); // opens marketing.sqlite and runs the migrations
   mkt_log('worker start (imap ' . (getenv('MKT_IMAP_HOST') ?: 'dovecot-mailcow') . ', jobs ' . MKT_JOBS_PER_ROUND . '/round)');
-  mkt_jobs_recover();
+  mkt_worker_recover_all(); // every workspace; ends on workspace 0
   mkt_worker_current(null); mkt_worker_beat();
 } catch (Throwable $e) {
   mkt_log('worker cannot start: ' . mkt_err($e));
   exit(1);
 }
 
-$lastPoll = 0;
+$lastPoll = 0; $lastSweep = 0;
 while (!$GLOBALS['MKT_STOP']) {
   $worked = 0;
   if (time() - $lastPoll >= MKT_POLL_EVERY) {
@@ -48,15 +49,15 @@ while (!$GLOBALS['MKT_STOP']) {
   }
   try { if (mkt_kb_schedule()) mkt_log('kb_refresh queued'); }
   catch (Throwable $e) { mkt_log('kb schedule failed: ' . mkt_err($e)); }
-  while ($worked < MKT_JOBS_PER_ROUND && !$GLOBALS['MKT_STOP']) {
-    try { $job = job_claim(); } catch (Throwable $e) { mkt_log('job claim failed: ' . mkt_err($e)); break; }
-    if (!$job) break;
-    mkt_log('job ' . (int)$job['id'] . ' ' . $job['kind'] . ' start (try ' . ((int)$job['tries'] + 1) . ')');
-    try { mkt_worker_current($job); } catch (Throwable $e) { mkt_log('status write failed: ' . mkt_err($e)); }
-    mkt_run_job($job);
-    try { mkt_worker_current(null); } catch (Throwable $e) { mkt_log('status write failed: ' . mkt_err($e)); }
-    $worked++;
-  }
+  try { if (mkt_social_schedule()) mkt_log('social_import queued'); }
+  catch (Throwable $e) { mkt_log('social schedule failed: ' . mkt_err($e)); }
+  try { if (mkt_insights_schedule()) mkt_log('insights queued'); }
+  catch (Throwable $e) { mkt_log('insights schedule failed: ' . mkt_err($e)); }
+  $due = time() - $lastSweep >= 300; if ($due) $lastSweep = time();
+  try { if (pub_sweep($due)) mkt_log('stuck publish rows reaped'); }
+  catch (Throwable $e) { mkt_log('publish sweep failed: ' . mkt_err($e)); }
+  // owner first, then every active member workspace (with its own publish sweep and social schedule); ends on workspace 0
+  $worked = mkt_worker_round(sweep: $due);
   try { mkt_worker_beat(false); } catch (Throwable $e) { mkt_log('heartbeat failed: ' . mkt_err($e)); }
   if (!$worked && !$GLOBALS['MKT_STOP']) sleep(MKT_IDLE_SLEEP); // a signal cuts the sleep short
 }

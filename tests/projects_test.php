@@ -1,10 +1,10 @@
 <?php
 function test_migration_keeps_rows_and_slugs() { // old-shape table → migrate → same slugs, titles, host; kind 'saas' now insertable
   $db = old_shape_db_with_rows(); migrate($db); seed($db);
-  assert_eq(['endosmart-erp','gst-bill','hrms','mail-migration','remote-portal','tally-backup','tally-web','tview'], $db->query('SELECT slug FROM projects ORDER BY slug')->fetchAll(PDO::FETCH_COLUMN));
+  assert_eq(['endosmart-erp','gst-bill','hrms','mail-migration','marketing-agent','remote-portal','tally-backup','tally-web','tview'], $db->query('SELECT slug FROM projects ORDER BY slug')->fetchAll(PDO::FETCH_COLUMN));
   assert_eq('bill.thesunny.in', project_get('gst-bill')['host']);
   assert_eq('GST Bill', project_get('gst-bill')['title']);
-  assert_eq([1,1,1,1,1,0,0,0], array_map('intval', $db->query('SELECT trial_eligible FROM projects ORDER BY sort')->fetchAll(PDO::FETCH_COLUMN)));
+  assert_eq([1,1,1,1,1,0,0,0,1], array_map('intval', $db->query('SELECT trial_eligible FROM projects ORDER BY sort')->fetchAll(PDO::FETCH_COLUMN)));
   assert_eq('GST Bill', $db->query("SELECT title FROM projects WHERE slug='gst-bill'")->fetchColumn());
   $db->exec("UPDATE projects SET kind='saas' WHERE slug='gst-bill'"); assert_eq('saas', project_get('gst-bill')['kind']);
 }
@@ -48,7 +48,7 @@ function test_owner_edits_survive_later_boots() {
 }
 function test_migrate_twice_on_old_shape_is_safe() {
   $db = old_shape_db_with_rows(); migrate($db); migrate($db); seed($db);
-  assert_eq(8, (int)$db->query('SELECT COUNT(*) FROM projects')->fetchColumn());
+  assert_eq(9, (int)$db->query('SELECT COUNT(*) FROM projects')->fetchColumn());
   assert_true(!$db->inTransaction(), 'transaction left open');
 }
 function test_failed_migration_rolls_back_and_leaves_no_open_transaction() {

@@ -15,7 +15,7 @@ services:
     environment: ["TS_DB=/var/www/data/app.sqlite", "TS_UPLOADS=/var/www/uploads"]
     networks: [mailcow]
   # AI Marketing Agent worker (thesunny.in/marketing-agent): polls marketing-agent@thesunny.in, plans content with AI,
-  # renders posters/videos, mails approval links. It never publishes anything. Built from ./mkt-src (repo copy).
+  # renders posters/videos, mails approval links. Posts approved content to Instagram, Facebook and YouTube (publish job); nothing posts without an APPROVE of that exact version. Built from ./mkt-src (repo copy).
   mkt:
     build: { context: ./mkt-src, dockerfile: worker/Dockerfile }
     image: thesunny-mkt:1

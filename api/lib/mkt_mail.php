@@ -1,8 +1,9 @@
 <?php
-// Marketing agent mail ingest: only the owner's authenticated mail is acted on. Times via now().
+// Marketing agent mail ingest: only authenticated mail from the owner (workspace 0) or a verified member (their own workspace) is acted on. Times via now().
 
 const MKT_CMD_PER_DAY = 10;
 const MKT_REPLY_PER_DAY = 20;
+const MKT_MEMBER_CMD_PER_DAY = 20; // per member workspace, shared by mailed commands and the dashboard "New campaign"
 
 // Out-of-office, bounces and list mail (RFC 3834 Auto-Submitted, Precedence, X-Autoreply / X-Autorespond): never acted on, so no mail loop.
 function mkt_is_auto(array $headers): bool {
@@ -51,14 +52,24 @@ function mkt_local_submit_ok(string $addr, array $headers): bool {
   return (bool)preg_match('/^from \[127\.0\.0\.1\] \(localhost \[127\.0\.0\.1\]\) by localhost \(Mailerdaemon\) with ESMTPSA id [0-9A-Za-z]+ /', trim($sub) . ' ');
 }
 
+// Workspace 0's owner addresses, lower-case, as the sender check and the router read them.
+function mkt_owner_addrs(): array { return array_filter(array_map('trim', explode(',', strtolower((string)mkt_setting('owner_emails', ''))))); }
+
+// The allowed sender list: owner_emails for workspace 0, the member's verified registered email for w > 0.
+// Local-submit trust is for workspace 0 only.
+function mkt_sender_ok(string $from, array $headers): array {
+  $addr = mkt_addr($from);
+  $w = mkt_ws_current();
+  $allowed = $w === 0 ? mkt_owner_addrs() : array_map(fn($e) => strtolower(trim((string)$e)), mkt_notice_to());
+  if ($addr === '' || !in_array($addr, $allowed, true)) return ['ok' => false, 'reason' => 'not_owner'];
+  if ($w === 0 && mkt_local_submit_ok($addr, $headers)) return ['ok' => true, 'reason' => 'ok'];
+  return mkt_mail_auth_ok($addr, $headers) ? ['ok' => true, 'reason' => 'ok'] : ['ok' => false, 'reason' => 'no_auth'];
+}
+
 // $headers: lower-case header name => array of values, topmost (added last by our server) first.
 // Only the topmost Authentication-Results (with our authserv-id) and topmost X-Spamd-Result are trusted.
 // Any dmarc result other than pass rejects; dmarc=pass (header.from) or dkim=pass (header.d) must name the From domain.
-function mkt_sender_ok(string $from, array $headers): array {
-  $addr = mkt_addr($from);
-  $owners = array_filter(array_map('trim', explode(',', strtolower((string)mkt_setting('owner_emails', '')))));
-  if ($addr === '' || !in_array($addr, $owners, true)) return ['ok' => false, 'reason' => 'not_owner'];
-  if (mkt_local_submit_ok($addr, $headers)) return ['ok' => true, 'reason' => 'ok'];
+function mkt_mail_auth_ok(string $addr, array $headers): bool {
   $domain = substr($addr, strrpos($addr, '@') + 1);
   $ar =array_values((array)($headers['authentication-results'] ?? []));
   $top = isset($ar[0]) ? mkt_hdr_clean((string)$ar[0]) : '';
@@ -69,18 +80,18 @@ function mkt_sender_ok(string $from, array $headers): array {
     foreach ($segs as $seg) {
       $seg = trim($seg);
       if (preg_match('/^dmarc\s*=\s*([a-z]+)/i', $seg, $r)) {
-        if (strtolower($r[1]) !== 'pass') return ['ok' => false, 'reason' => 'no_auth'];
+        if (strtolower($r[1]) !== 'pass') return false;
         if (preg_match('/\sheader\.from\s*=\s*([^\s;]+)/i', $seg, $m) && strtolower($m[1]) === $domain) $pass = true;
       } elseif (preg_match('/^dkim\s*=\s*pass\b/i', $seg) && preg_match('/\sheader\.d\s*=\s*([^\s;]+)/i', $seg, $m) && strtolower($m[1]) === $domain) $pass = true;
     }
   }
-  if ($pass) return ['ok' => true, 'reason' => 'ok'];
+  if ($pass) return true;
   // rspamd fallback: the symbol itself (start of the list or after ';'), for the From domain; never a copy inside another symbol's options
   $sp = array_values((array)($headers['x-spamd-result'] ?? []));
   $s = isset($sp[0]) ? (string)$sp[0] : '';
   if ($s !== '' && !preg_match('/DMARC_(?:POLICY_(?:REJECT|QUARANTINE|SOFTFAIL)|NA|BAD_POLICY|DNSFAIL)\b/', $s)
-      && preg_match('/(?:^|;)\s*DMARC_POLICY_ALLOW\([^)]*\)\[' . preg_quote($domain, '/') . '[,\]]/i', $s)) return ['ok' => true, 'reason' => 'ok'];
-  return ['ok' => false, 'reason' => 'no_auth'];
+      && preg_match('/(?:^|;)\s*DMARC_POLICY_ALLOW\([^)]*\)\[' . preg_quote($domain, '/') . '[,\]]/i', $s)) return true;
+  return false;
 }
 
 function mkt_strip_quote(string $text): string {
@@ -126,12 +137,26 @@ function mkt_ingest(array $m): array {
   if (mkt_is_auto($headers)) return mkt_ignore($m, 'auto_reply', $auth, $attach);
   $chk = mkt_sender_ok((string)($m['from'] ?? ''), $headers);
   if (!$chk['ok']) return mkt_ignore($m, $chk['reason'], $auth, $attach);
+  $w = mkt_ws_current();
+  if ($w > 0) {
+    $uid = mkt_ws_user($w);
+    if ($uid === null || mkt_member_read_only($uid, $w)) return mkt_ignore($m, 'read_only', $auth, $attach);
+  }
 
   $subject = (string)($m['subject'] ?? '');
   $version = null;
-  if (preg_match('/\[MA-(\d+)v(\d+)\]/', $subject, $t)) {
-    $st = $db->prepare('SELECT id FROM versions WHERE campaign_id = ? AND n = ?'); $st->execute([(int)$t[1], (int)$t[2]]);
-    $version = $st->fetchColumn() ?: null;
+  if ($w === 0) {
+    if (preg_match('/\[MA-(\d+)v(\d+)\]/', $subject, $t)) {
+      $st = $db->prepare('SELECT id FROM versions WHERE campaign_id = ? AND n = ?'); $st->execute([(int)$t[1], (int)$t[2]]);
+      $version = $st->fetchColumn() ?: null;
+    }
+  } elseif (preg_match_all('/\[MA(\d+)-(\d+)v(\d+)\]/', $subject, $tt, PREG_SET_ORDER)) {
+    // a member tag counts only for this workspace
+    foreach ($tt as $t) if ($t[1] === (string)$w) {
+      $st = $db->prepare('SELECT id FROM versions WHERE campaign_id = ? AND n = ?'); $st->execute([(int)$t[2], (int)$t[3]]);
+      $version = $st->fetchColumn() ?: null;
+      break;
+    }
   }
   $irt = trim((string)($m['in_reply_to'] ?? ''));
   if ($version === null && $irt !== '') {
@@ -139,13 +164,13 @@ function mkt_ingest(array $m): array {
     $version = $st->fetchColumn() ?: null;
   }
   $isReplyTag = $version !== null;
-  if (!$isReplyTag && preg_match('/\[MA-\d+v\d+\]/', $subject)) return mkt_ignore($m, 'unknown_version', $auth, $attach);
+  if (!$isReplyTag && preg_match($w === 0 ? '/\[MA-\d+v\d+\]/' : '/\[MA\d*-\d+v\d+\]/', $subject)) return mkt_ignore($m, 'unknown_version', $auth, $attach);
 
   $text = mkt_strip_quote((string)($m['text'] ?? ''));
   // daily caps: commands (cost) and replies (a mail loop must not make endless revisions)
   $cnt = $db->prepare('SELECT COUNT(*) FROM mails WHERE kind = ? AND received >= ?'); $cnt->execute([$isReplyTag ? 'reply' : 'command', now() - 86400]);
   $used = (int)$cnt->fetchColumn();
-  if (!$isReplyTag && $used >= MKT_CMD_PER_DAY) return mkt_ignore($m, 'rate', $auth, $attach);
+  if (!$isReplyTag && $used >= ($w === 0 ? MKT_CMD_PER_DAY : MKT_MEMBER_CMD_PER_DAY)) return mkt_ignore($m, 'rate', $auth, $attach);
   if ($isReplyTag && $used >= MKT_REPLY_PER_DAY) return mkt_ignore($m, 'reply_cap', $auth, $attach);
   $kind = $isReplyTag ? 'reply' : 'command';
   // mail row and its job together: a busy database leaves neither, so the retried poll is not taken for a duplicate
@@ -158,4 +183,33 @@ function mkt_ingest(array $m): array {
     return $id;
   });
   return ['kind' => $kind, 'mail_id' => $id, 'reason' => 'ok'];
+}
+
+// Member workspace for a sender, or 0: the address must be a verified, unblocked user with an active or suspended
+// workspace (suspended ones are logged as read_only there). Choice: a [MA<w>-...] tag naming one of their own
+// workspaces, else a [Brand name] subject part equal to one of their workspace names, else their lowest workspace id.
+function mkt_route_ws(string $addr, string $subject): int {
+  $st = db()->prepare('SELECT id FROM users WHERE email = ? AND verified_at IS NOT NULL AND blocked = 0'); $st->execute([norm_email($addr)]);
+  $uid = $st->fetchColumn();
+  if ($uid === false) return 0;
+  $ws = array_values(array_filter(mkt_ws_list((int)$uid), fn($r) => in_array($r['status'], ['active', 'suspended'], true)));
+  if (!$ws) return 0;
+  if (preg_match_all('/\[MA(\d+)-\d+v\d+\]/', $subject, $mm)) foreach ($mm[1] as $n) foreach ($ws as $r) if ((string)$r['id'] === $n) return $r['id'];
+  if (preg_match_all('/\[([^\[\]]*)\]/u', $subject, $mm)) foreach ($mm[1] as $part) {
+    $p = mb_strtolower(trim($part));
+    if ($p !== '') foreach ($ws as $r) if (mb_strtolower(trim($r['name'])) === $p) return $r['id'];
+  }
+  return $ws[0]['id'];
+}
+
+// Inbound mail (read in workspace 0) -> mkt_ingest in the workspace of its verified sender. Routing uses only the
+// angle address (mkt_addr), never the display name. An owner_emails address always goes to workspace 0.
+// Returns mkt_ingest's result plus 'ws'; always ends in workspace 0.
+function mkt_route_mail(array $m): array {
+  mkt_ws_use(0);
+  $addr = mkt_addr((string)($m['from'] ?? ''));
+  $w = ($addr === '' || in_array($addr, mkt_owner_addrs(), true)) ? 0 : mkt_route_ws($addr, (string)($m['subject'] ?? ''));
+  if ($w === 0) return mkt_ingest($m) + ['ws' => 0];
+  mkt_ws_use($w);
+  try { return mkt_ingest($m) + ['ws' => $w]; } finally { mkt_ws_use(0); }
 }

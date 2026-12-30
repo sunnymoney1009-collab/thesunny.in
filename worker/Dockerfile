@@ -1,5 +1,5 @@
 # thesunny-mkt: AI Marketing Agent worker (ARM64 Oracle server, next to Mailcow). Polls the agent mailbox,
-# runs the job queue (AI planning, posters, videos, approval mails). It never publishes to social media.
+# runs the job queue (AI planning, posters, videos, approval mails) and posts approved content to Instagram, Facebook and YouTube (publish job).
 #
 # Build from the REPO ROOT (needs site/fonts and worker/; worker/Dockerfile.dockerignore trims the context):
 #   docker build -f worker/Dockerfile -t thesunny-mkt:1 .
@@ -18,7 +18,7 @@ FROM php:8.3-cli-alpine
 
 # Runtime tools + fonts (Noto incl. Devanagari for Hindi posters/subtitles). font-inter is in Alpine community;
 # if this Alpine lacks it, the repo's site/fonts/inter.woff2 is installed below instead.
-RUN apk add --no-cache chromium ffmpeg fontconfig ttf-dejavu font-noto font-noto-devanagari tini tzdata \
+RUN apk add --no-cache chromium ffmpeg poppler-utils fontconfig ttf-dejavu font-noto font-noto-devanagari tini tzdata \
       freetype libpng libjpeg-turbo libzip \
  && (apk add --no-cache font-inter || echo "font-inter not available: falling back to site/fonts/inter.woff2")
 

@@ -11,8 +11,9 @@ class ProviderException extends RuntimeException {
 const MKT_AI_EST = ['json' => 0.30, 'image' => 0.05, 'voice' => 0.02]; // USD pre-flight estimate per call
 
 function ai_cost_log(string $task, string $provider, string $model, int $in, int $out, float $usd, bool $ok, string $err = '', ?int $cid = null): void {
-  mkt_db()->prepare('INSERT INTO ai_calls (campaign_id, task, provider, model, tokens, cost, ok, error, at) VALUES (?,?,?,?,?,?,?,?,?)')
-    ->execute([$cid, $task, $provider, mb_substr($model, 0, 60), $in + $out, $usd, $ok ? 1 : 0, $err === '' ? null : mb_substr(mkt_redact($err), 0, 500), now()]);
+  $job = isset($GLOBALS['MKT_JOB_ID']) ? (int)$GLOBALS['MKT_JOB_ID'] : null; // set by the worker while a job runs (credit settle)
+  mkt_db()->prepare('INSERT INTO ai_calls (campaign_id, task, provider, model, tokens, cost, ok, error, at, job_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    ->execute([$cid, $task, $provider, mb_substr($model, 0, 60), $in + $out, $usd, $ok ? 1 : 0, $err === '' ? null : mb_substr(mkt_redact($err), 0, 500), now(), $job]);
   if ($cid && $ok && $usd > 0) mkt_db()->prepare('UPDATE campaigns SET budget_used = budget_used + ? WHERE id = ?')->execute([$usd, $cid]);
 }
 
@@ -28,7 +29,12 @@ function budget_left_usd(): float {
   return $cap - (float)$st->fetchColumn();
 }
 
+// Member workspaces (w > 0) are bounded by the platform cap on all member spend; budget_inr_month limits workspace 0 only.
 function budget_check(float $estimate_usd): void {
+  if (mkt_ws_current() > 0) {
+    if (mkt_platform_spent_inr() >= (float)mkt_credit_setting('mkt_platform_cap_inr_month')) throw new BudgetException(MKT_PLATFORM_BUSY);
+    return;
+  }
   $left = budget_left_usd();
   if ($left < $estimate_usd) throw new BudgetException(sprintf('Monthly AI budget used up (%.2f USD left, %.2f needed).', max(0, $left), $estimate_usd));
 }
@@ -75,7 +81,9 @@ function ai_estimate(int $json, int $images, int $voices): float {
 }
 
 // Provider error text without API keys or their masked tails (sk-...****abcd, AIza..., ****1234), before it reaches logs, jobs or mail.
+// Also masks OAuth/API token shapes (Meta EAA..., Google ya29./1//, access_token=) as [redacted].
 function mkt_redact(string $s): string {
+  $s = (string)preg_replace(['/EAA[A-Za-z0-9]+/', '/ya29\.[\w-]+/', '~1//[\w-]+~', '/sk-[\w-]+/', '/AIza[\w-]+/', '/access_token=[^&\s]+/'], '[redacted]', $s);
   $s = (string)preg_replace('/(?<![A-Za-z0-9])(?:sk-|AIza|xai-)[A-Za-z0-9_\-*.]{3,}/', '[key hidden]', $s);
   $s = (string)preg_replace('/[A-Za-z0-9_\-]*\*{2,}[A-Za-z0-9_\-*]*/', '[key hidden]', $s);
   return $s;

@@ -5,8 +5,13 @@ function routes(): array {
   $admin = [];
   foreach (admin_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, $fn);
   foreach (padmin_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = audited('padmin_guard', $action, $fn);
-  foreach (mkt_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, $fn);
-  foreach (mkt_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { require_admin(); return $fn(); };
+  foreach (mkt_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, function (...$a) use ($fn) { mkt_ws_use(0); return $fn(...$a); });
+  foreach (mkt_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { require_admin(); mkt_ws_use(0); return $fn(); };
+  foreach (mkt_open_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { mkt_ws_use(0); return $fn(); };
+  foreach (mkt_open_post_routes() as $path => $fn) $admin['POST ' . $path] = function () use ($fn) { mkt_ws_use(0); return $fn(); };
+  foreach (mkt_member_get_routes() as $path => $fn) $admin['GET ' . $path] = $fn;
+  foreach (mkt_member_post_routes() as $path => $fn) $admin['POST ' . $path] = $fn;
+  foreach (mkt_wsa_get_routes() as $path => $fn) $admin['GET ' . $path] = $fn;
   return $admin + [
     'POST /api/captcha'  => fn() => captcha_new(),
     'POST /api/signup'   => fn() => signup($in()),
@@ -45,12 +50,13 @@ function routes(): array {
     'POST /api/pay/verify' => fn() => pay_verify($in()),
     'POST /api/pay/webhook'=> fn() => pay_webhook((string)file_get_contents('php://input'), (string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? '')),
     // marketing agent approval links: public, the token is the auth. GET only describes; POST acts.
-    'GET /api/mkt/act'  => fn() => act_describe((string)($_GET['t'] ?? '')),
+    'GET /api/mkt/act'  => function () { return mkt_act_ws($_GET['w'] ?? null) ? act_describe((string)($_GET['t'] ?? '')) : act_describe(''); },
     'POST /api/mkt/act' => function () use ($in) {
       $key = 'mkt-act:' . md5(client_ip());
       if (rate_count($key, 3600) >= 20) json_out(['ok' => false, 'state' => 'limited', 'message' => 'Too many tries. Please wait an hour.'], 429);
       rate_hit($key);
       $b = $in();
+      if (!mkt_act_ws($b['w'] ?? null)) return act_do('', '', client_ip());
       return act_do((string)($b['t'] ?? ''), (string)($b['note'] ?? ''), client_ip());
     },
     // owner admin
@@ -62,6 +68,7 @@ function routes(): array {
     'GET /api/admin/tickets'       => function () { require_admin(); return ['ok' => true, 'tickets' => tickets_staff(null, (string)($_GET['status'] ?? ''))]; },
     'GET /api/admin/ticket'        => function () { require_admin(); $t = ticket_get_staff((int)($_GET['id'] ?? 0), null); if (!$t) json_out(['ok' => false, 'msg' => 'Ticket not found.'], 404); return ['ok' => true, 'ticket' => $t]; },
     'GET /api/admin/payments'     => function () { require_admin(); return payments_list(); },
+    'GET /api/admin/mkt-usage'     => function () { require_admin(); return ['ok' => true] + mkt_admin_usage(); },
     'GET /api/admin/settings'      => function () { require_admin(); return settings_get(); },
     'GET /api/admin/projects'      => function () { require_admin(); return projects_admin(); },
     'GET /api/admin/audit'         => function () { require_admin(); return ['ok' => true, 'audit' => audit_list()]; },
@@ -99,6 +106,12 @@ function admin_post_routes(): array {
     '/api/admin/ticket-status' => ['ticket-status', function () use ($in) { $b = $in(); return ticket_status_staff((int)($b['id'] ?? 0), (string)($b['status'] ?? ''), null); }],
     '/api/admin/notify' => ['notify', function () use ($in) { $b = $in(); $uid = (int)($b['user_id'] ?? 0); return notify($uid > 0 ? $uid : null, (string)($b['text'] ?? ''), (string)($b['link'] ?? '')); }],
     '/api/admin/payment-add' => ['payment-add', function () use ($in) { return payment_add_manual($in()); }],
+    '/api/admin/mkt-credit' => ['mkt-credit', function () use ($in) {
+      $b = $in(); $uid = (int)($b['user_id'] ?? 0);
+      if (!mkt_user_row($uid)) return ['ok' => false, 'msg' => 'Unknown user.'];
+      $d = $b['delta'] ?? ''; if (!is_scalar($d) || !preg_match('/^-?\d{1,7}$/', trim((string)$d))) return ['ok' => false, 'msg' => 'Credits must be a whole number from -1000000 to 1000000, not 0.'];
+      return mkt_credit_admin($uid, (int)$d, is_string($b['note'] ?? null) ? $b['note'] : '');
+    }],
     '/api/admin/settings' => ['settings', function () use ($in) { return settings_save($in()); }],
     '/api/admin/project-save' => ['project-save', function () use ($in) { return project_save($in()); }],
     '/api/admin/project-upload' => ['project-upload', function () { return project_upload($_POST, $_FILES['image'] ?? null); }],
@@ -108,7 +121,7 @@ function admin_post_routes(): array {
     }],
     '/api/admin/tenant-delete' => ['tenant-delete', function () use ($in) { $b = $in(); return tenant_delete_request((int)($b['id'] ?? 0), (string)($b['confirm'] ?? '')); }],
     '/api/admin/user-role' => ['user-role', function () use ($in) { $b = $in(); return user_set_role((int)($b['id'] ?? 0), (string)($b['role'] ?? ''), array_values(array_filter((array)($b['projects'] ?? []), 'is_string'))); }],
-  ];
+  ] + mkt_wsa_post_routes();
 }
 
 function route(string $method, string $path): array {

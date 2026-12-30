@@ -2,6 +2,9 @@
 // Marketing agent job queue (table `jobs`, column `kind` = job type). Times via now().
 
 const MKT_JOB_MAX_TRIES = 3;
+// Member workspaces (w > 0) may only run these kinds. notify_fail stays refused (member failures show on the dashboard).
+// Here, not in the worker, because the web member job-retry route reads it and the web loads api/lib only.
+const MKT_MEMBER_JOB_KINDS = ['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise', 'publish', 'social_import', 'insights'];
 
 function job_add(string $type, array $payload, int $run_at = 0): int {
   $t = now();
@@ -37,7 +40,7 @@ function job_fail(int $id, string $err): void {
     return;
   }
   $db->prepare("UPDATE jobs SET status = 'failed', tries = ?, error = ?, updated_at = ? WHERE id = ?")->execute([$tries, $err, $t, $id]);
-  if ($j['kind'] !== 'notify_fail') job_add('notify_fail', ['job_id' => $id, 'err' => $err]);
+  if ($j['kind'] !== 'notify_fail' && mkt_ws_current() === 0) job_add('notify_fail', ['job_id' => $id, 'err' => $err]);
 }
 
 // Stops a job as failed at once, without retries or a failure mail (budget stop); the dashboard Retry starts it again.

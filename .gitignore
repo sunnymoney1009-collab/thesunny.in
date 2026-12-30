@@ -5,3 +5,4 @@ secret/
 .superpowers/
 assets/*.tmp
 worker/vendor/
+tests/private-names.local

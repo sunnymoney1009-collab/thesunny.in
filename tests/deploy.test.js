@@ -285,6 +285,15 @@ test('tenant-pull-export.sh: accepts gst + hr dumps and hr uploads, nothing else
     assert.ok(!ok(p), `rejects ${p}`);
 });
 
+test('nginx.conf + thesunny.conf: the OAuth callback (code in the query string) is not access-logged', () => {
+  for (const f of ['nginx.conf', 'thesunny.conf']) {
+    const t = read(f);
+    const m = t.match(/location \^~ \/api\/mkt\/oauth\/ \{([^}]*)\}/);
+    assert.ok(m, `${f} has the /api/mkt/oauth/ location`);
+    assert.match(m[1], /access_log off;/, `${f} oauth: access_log off`);
+  }
+});
+
 // ---- Phase 6a: TVIEW real app (receivables.thesunny.in)
 
 test('dev-only TVIEW hooks never appear under deploy/', () => {
@@ -457,4 +466,43 @@ test('tenant-pull-export.sh and pull-tenant-backups.sh accept tv dumps too', () 
     assert.ok(!ok(p), `rejects ${p}`);
   const s = fs.readFileSync(path.join(__dirname, '..', 'tools', 'pull-tenant-backups.sh'), 'utf8');
   assert.match(s, /t\*_tv-\*\.sql\.gz/);
+});
+
+test('nginx + Mailcow: per-workspace music and dot paths under /mkt-media are 404', () => {
+  for (const f of ['nginx.conf', 'thesunny.conf']) assert.ok(read(f).includes('^/mkt-media/(w[0-9]+/)?(music/|.*/\\.)'), f);
+});
+
+test('M1 README: worker rebuild, beta gate; mkt-backup covers workspace DBs', () => {
+  const r = read('mkt/README.md'); const m1 = r.slice(r.indexOf('## M1 (multi-user core)'));
+  assert.ok(m1.includes('docker compose build php mkt'));
+  assert.ok(m1.includes('docker compose up -d php web mkt'));
+  assert.ok(m1.includes('mkt_beta_emails'));
+  assert.ok(m1.includes('worker start'));
+  const b = read('tools/mkt-backup.sh');
+  assert.ok(b.includes('/opt/thesunny/data/mkt/w*.sqlite'));
+  assert.ok(b.includes('[ -e "$f" ] || continue'));
+});
+
+test('member My Data upload location allows 52m bodies in both confs', () => {
+  for (const f of ['nginx.conf', 'thesunny.conf']) {
+    const s = read(f);
+    const i = s.indexOf('location = /api/mkt/my/mydata-upload');
+    assert.ok(i >= 0, f);
+    const blk = s.slice(i, s.indexOf('}', i));
+    assert.match(blk, /client_max_body_size 52m;/, f);
+    if (f === 'nginx.conf') assert.match(blk, /upload_max_filesize=50M\npost_max_size=52M/);
+  }
+});
+
+test('nginx.conf: marketing dashboards allow provider pictures; the rest of the site does not', () => {
+  const t = read('nginx.conf');
+  const m = t.match(/\n  location \/marketing-agent\/ \{([^}]*)\}/);
+  assert.ok(m, 'has the /marketing-agent/ location');
+  const img = m[1].match(/img-src ([^;]*);/)[1];
+  for (const host of ['https://*.fbcdn.net', 'https://*.fbsbx.com', 'https://yt3.ggpht.com']) assert.ok(img.split(' ').includes(host), host);
+  for (const hdr of ['X-Content-Type-Options nosniff', 'Referrer-Policy strict-origin-when-cross-origin', 'X-Frame-Options SAMEORIGIN', 'Permissions-Policy']) assert.ok(m[1].includes(hdr), hdr);
+  assert.match(m[1], /try_files \$uri \$uri\.html \$uri\/ =404;/);
+  const server = t.split('\n').find(l => l.startsWith('  add_header Content-Security-Policy'));
+  assert.doesNotMatch(server, /fbcdn|ggpht/, 'server-level CSP unchanged');
+  assert.ok(t.indexOf('location /marketing-agent/ {') > t.indexOf('location ~ /\. { return 404; }'));
 });

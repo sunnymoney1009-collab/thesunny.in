@@ -54,4 +54,4 @@ function test_settings_trial_days_bounds() {
   assert_eq(true, call('settings_save', ['trial_days' => '60', 'reminders' => 'off'])['ok']);
   assert_eq(['60', 'off'], [setting('trial_days'), setting('reminders')]);
 }
-function test_admin_routes_work_with_session() { admin_in(); $r = call('route', 'GET', '/api/admin/plans'); assert_eq(2, count($r['plans'])); }
+function test_admin_routes_work_with_session() { admin_in(); $r = call('route', 'GET', '/api/admin/plans'); assert_eq(3, count($r['plans'])); }

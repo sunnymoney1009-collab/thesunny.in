@@ -134,7 +134,7 @@ function test_plan_prompt_contains_knowledge_and_recent_captions() {
     plan_campaign(make_brief(plan_mail('New GST Bill campaign please')));
     $p = $calls[1]['prompt'];
     assert_eq('campaign', $calls[1]['task']);
-    assert_true(str_contains($p, 'KNOWLEDGE'), 'knowledge block');
+    assert_true(str_contains($p, 'FACTS (the only source of facts)'), 'facts block');
     assert_true(str_contains($p, 'GST Bill makes GST invoices in the browser'), 'kb snippet');
     assert_true(str_contains($p, 'https://thesunny.in/projects/gst-bill'), 'kb url');
     assert_true(str_contains($p, 'DO NOT REPEAT'), 'do not repeat block');
@@ -144,7 +144,7 @@ function test_plan_prompt_contains_knowledge_and_recent_captions() {
     assert_true(str_contains($p, 'ig_carousel') && str_contains($p, '20') && str_contains($p, '6'), 'formats and limits');
     $s = $calls[1]['system'];
     assert_eq(mkt_system_prompt(), $s);
-    assert_true(str_contains($s, 'KNOWLEDGE') && str_contains($s, '90-day free trial') && str_contains($s, 'thesunny.in'), 'brand rules');
+    assert_true(str_contains($s, 'FACTS') && str_contains($s, '90-day free trial') && str_contains($s, 'thesunny.in'), 'brand rules');
     // knowledge also reaches the brief prompt
     assert_true(str_contains($calls[0]['prompt'], 'GST Bill makes GST invoices'), 'kb in brief prompt');
     foreach ([brief_schema(), campaign_schema(), revision_schema(), reply_intent_schema()] as $sc) assert_eq(false, $sc['additionalProperties']);

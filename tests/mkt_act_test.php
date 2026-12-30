@@ -48,7 +48,7 @@ function test_act_approve_once_then_used() {
   assert_eq('approved', mkt_db()->query("SELECT status FROM campaigns WHERE id = $cid")->fetchColumn());
   assert_eq(0, (int)mkt_db()->query('SELECT COUNT(*) FROM act_tokens WHERE used_at IS NULL')->fetchColumn());
   assert_eq(1, count($GLOBALS['TS_MAIL_FAKE']));
-  assert_true(str_contains($GLOBALS['TS_MAIL_FAKE'][0][2], 'Nothing is published in Phase 1'));
+  assert_true(str_contains($GLOBALS['TS_MAIL_FAKE'][0][2], 'Posting to your connected accounts now'));
   $r2 = act_post($t['approve']);
   assert_eq(false, $r2['ok']); assert_eq('used', $r2['state']);
   assert_eq('used', act_get($t['reject'])['state']);
@@ -200,4 +200,49 @@ function test_act_audit_failure_does_not_fail_the_stored_decision() {
   assert_eq(true, $r['ok']);
   assert_eq('approved', mkt_db()->query("SELECT status FROM versions WHERE id = $vid")->fetchColumn());
   assert_eq(1, (int)mkt_db()->query("SELECT COUNT(*) FROM events WHERE kind = 'audit_fail'")->fetchColumn());
+}
+
+// ---------- M4 Task 2: workspace-bound links ----------
+function actw_member(string $email, string $brand): array {
+  $m = mkt_test_member($email); $w = mkt_ws_create($m['id'], $brand); mkt_ws_use($w);
+  mkt_setting_set('brand_name', $brand);
+  [$cid, $vid, $t] = act_setup();
+  return [$w, $cid, $vid, $t, $m];
+}
+function actw_get(array $q): array { $_GET = $q; return call('route', 'GET', '/api/mkt/act'); }
+function actw_post(array $b): array { $GLOBALS['TS_BODY'] = $b; return call('route', 'POST', '/api/mkt/act'); }
+
+function test_act_link_bound_to_workspace() {
+  [$w1, , , $t1] = actw_member('actw1@x.in', 'Acme');
+  [$w2] = actw_member('actw2@x.in', 'Bolt');
+  mkt_ws_use(0);
+  assert_eq('ready', actw_get(['w' => (string)$w1, 't' => $t1['approve']])['state']);
+  foreach ([['w' => (string)$w2], [], ['w' => 'abc'], ['w' => '0'], ['w' => '99'], ['w' => '-1'], ['w' => '1 ']] as $q) {
+    $r = actw_get($q + ['t' => $t1['approve']]);
+    assert_eq('invalid', $r['state'], json_encode($q)); assert_eq('This link is not valid.', $r['message']);
+  }
+  mkt_ws_use($w2); $snap2 = act_snapshot(); mkt_ws_use($w1); $snap1 = act_snapshot(); mkt_ws_use(0);
+  $r = actw_post(['w' => (string)$w2, 't' => $t1['approve']]);
+  assert_eq('invalid', $r['state']); assert_eq(false, $r['ok']);
+  mkt_ws_use($w2); assert_eq($snap2, act_snapshot()); mkt_ws_use($w1); assert_eq($snap1, act_snapshot()); mkt_ws_use(0);
+  db()->prepare("UPDATE mkt_workspaces SET status = 'suspended' WHERE id = ?")->execute([$w1]);
+  assert_eq('invalid', actw_get(['w' => (string)$w1, 't' => $t1['approve']])['state']);
+  assert_eq('invalid', actw_post(['w' => (string)$w1, 't' => $t1['approve']])['state']);
+}
+function test_member_confirmation_mail_tag_and_text() {
+  [, , $t0] = act_setup(); $GLOBALS['TS_MAIL_FAKE'] = [];
+  $r0 = act_post($t0['approve']); $m0 = $GLOBALS['TS_MAIL_FAKE'];
+  [$w, $cid, , $t, $m] = actw_member('actc@x.in', 'Acme');
+  mkt_ws_use(0);
+  $GLOBALS['TS_MAIL_FAKE'] = [];
+  $r = actw_post(['w' => (string)$w, 't' => $t['approve']]);
+  assert_eq('done', $r['state']);
+  assert_eq('Approved. Your pieces are ready to post by hand: you will get a mail with the files.', $r['message']);
+  $mails = array_values(array_filter($GLOBALS['TS_MAIL_FAKE'], fn($x) => str_contains($x[1], 'Approved:')));
+  assert_eq(1, count($mails));
+  assert_eq('actc@x.in', $mails[0][0]); assert_true(str_contains($mails[0][1], "[MA$w-{$cid}v1]"), $mails[0][1]);
+  assert_eq('Approved: Diwali GST v1. Your pieces are ready to post by hand; the next mail has the files.', $mails[0][2]);
+  // ws0 unchanged
+  assert_eq('Approved. Posting now: you will get a mail with the links.', $r0['message']);
+  assert_eq('Approved: Diwali GST v1. Posting to your connected accounts now; you will get a mail with the links.', $m0[0][2]);
 }

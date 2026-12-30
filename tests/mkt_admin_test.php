@@ -27,7 +27,7 @@ function test_mktadm_routes_require_admin() {
   mktadm_setup();
   $n = 0;
   foreach (array_keys(routes()) as $k) {
-    if (strpos($k, ' /api/mkt/') === false || str_ends_with($k, '/api/mkt/act')) continue;
+    if (strpos($k, ' /api/mkt/') === false || str_ends_with($k, '/api/mkt/act') || str_contains($k, '/api/mkt/oauth/') || $k === 'GET /api/mkt/deletion-status' || $k === 'POST /api/mkt/meta/data-deletion') continue; // oauth routes check the admin themselves (see mkt_connect_test); the deletion routes are open (see mkt_deletion_test)
     $n++; [$m, $p] = explode(' ', $k, 2);
     assert_eq(401, call('route', $m, $p)['_status'], "$k must need the owner session");
   }
@@ -53,7 +53,7 @@ function test_mktadm_get_routes_work_when_logged_in() {
 function test_mktadm_posts_audited() {
   $map = array_keys(mkt_post_routes()); $n = 0;
   foreach (array_keys(routes()) as $k) {
-    if (strpos($k, 'POST /api/mkt/') !== 0 || $k === 'POST /api/mkt/act') continue;
+    if (strpos($k, 'POST /api/mkt/') !== 0 || $k === 'POST /api/mkt/act' || $k === 'POST /api/mkt/meta/data-deletion' || strpos($k, 'POST /api/mkt/my/') === 0) continue;
     $n++; assert_true(in_array(substr($k, 5), $map, true), "$k not in mkt_post_routes");
   }
   assert_eq(count($map), $n);
@@ -235,8 +235,9 @@ function test_mktadm_pack_zip_stays_inside_media_folder() {
     $z = new ZipArchive(); $z->open($f);
     $names = []; for ($i = 0; $i < $z->numFiles; $i++) $names[] = $z->getNameIndex($i);
     $z->close(); unlink($f);
-    assert_true(in_array('01-ig_post/p1.png', $names, true), json_encode($names));
-    assert_true(in_array('01-ig_post/caption.txt', $names, true));
+    assert_true(in_array('02-ig_post/p1.png', $names, true), json_encode($names));
+    assert_true(in_array('02-ig_post/caption.txt', $names, true));
+    assert_true(in_array('01-fb_post/caption.txt', $names, true));
     foreach ($names as $n) assert_true(strpos($n, 'secret') === false, 'file outside the campaign folder leaked into the zip');
   }
   assert_eq(404, mktadm_get('/api/mkt/pack', ['version' => 999])['_status']);
@@ -317,4 +318,84 @@ function test_mktadm_status_shows_worker_and_queue() {
 function test_mktadm_status_needs_admin() {
   mktadm_setup();
   assert_eq(401, call('route', 'GET', '/api/mkt/status')['_status'] ?? 200);
+}
+
+// ---------- Task 11 (Phase 2): posting status in the dashboard ----------
+function mktadm_pub(int $cid, int $vid, int $pid, string $target, string $status, ?string $note = null, ?string $container = null, ?int $posted = null, ?string $link = null): int {
+  mkt_db()->prepare('INSERT INTO publications (piece_id, version_id, campaign_id, target, status, note, container_id, posted_at, permalink, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,1,1)')
+    ->execute([$pid, $vid, $cid, $target, $status, $note, $container, $posted, $link]);
+  return (int)mkt_db()->lastInsertId();
+}
+
+function test_mktadm_overview_has_posted_month() {
+  [$cid, $vid, [$p1, $p2]] = mktadm_setup(); admin_in();
+  mktadm_pub($cid, $vid, $p1, 'ig_image', 'posted', null, null, now() - 100);
+  mktadm_pub($cid, $vid, $p2, 'fb_photo', 'posted', null, null, now() - 40 * 86400); // last month
+  assert_eq(1, mktadm_get('/api/mkt/overview')['posted_month']);
+}
+
+function test_mktadm_campaign_includes_publications_and_flags() {
+  [$cid, $vid, [$p1, $p2]] = mktadm_setup(); admin_in();
+  mkt_db()->prepare('UPDATE pieces SET flags_json = ? WHERE id = ?')->execute([json_encode(['₹999']), $p1]);
+  mktadm_pub($cid, $vid, $p1, 'ig_image', 'posted', 'Kept private by YouTube', 'UPLOAD-URL-SECRET', now(), 'https://example.com/p/1');
+  $c = mktadm_get('/api/mkt/campaign', ['id' => $cid]);
+  $p = $c['versions'][0]['pieces'][1];
+  assert_eq(['₹999'], $p['flags']);
+  assert_eq(1, count($p['pub_rows']));
+  assert_eq(['posted', 'https://example.com/p/1', 'Kept private by YouTube'], [$p['pub_rows'][0]['status'], $p['pub_rows'][0]['permalink'], $p['pub_rows'][0]['note']]);
+  assert_eq([], $c['versions'][0]['pieces'][0]['pub_rows']);
+  $b2 = mktadm_pub($cid, $vid, $p2, 'fb_photo', 'failed', MKT_PUB_INTERRUPTED);
+  $b3 = mktadm_pub($cid, $vid, $p2, 'fb_reel', 'failed', MKT_PUB_MAYBE . ': timeout');
+  $b4 = mktadm_pub($cid, $vid, $p2, 'fb_story', 'failed', 'Token expired');
+  $rows = array_column(mktadm_get('/api/mkt/campaign', ['id' => $cid])['versions'][0]['pieces'][0]['pub_rows'], 'maybe', 'id');
+  assert_eq([true, true, false], [$rows[$b2], $rows[$b3], $rows[$b4]], 'maybe for Interrupted and May-have-posted, not for plain failures');
+  assert_true(strpos(json_encode($c), 'UPLOAD-URL-SECRET') === false, 'container_id must never reach the browser');
+  assert_true(strpos(json_encode($c), 'container_id') === false);
+}
+
+function test_mktadm_pub_retry_cancel_routes() {
+  [$cid, $vid, [$p1, $p2]] = mktadm_setup('approved'); admin_in();
+  $failed = mktadm_pub($cid, $vid, $p1, 'ig_image', 'failed', MKT_PUB_MAYBE . ': timeout');
+  $queued = mktadm_pub($cid, $vid, $p2, 'fb_photo', 'queued');
+  $r = mktadm_post('/api/mkt/pub-retry', ['id' => $failed]);
+  assert_eq(true, $r['ok']);
+  assert_eq('queued', mkt_db()->query("SELECT status FROM publications WHERE id = $failed")->fetchColumn());
+  assert_eq([null, null], array_values(mkt_db()->query("SELECT note, error FROM publications WHERE id = $failed")->fetch(PDO::FETCH_NUM)), 'retry clears the old warning');
+  assert_eq(1, (int)mkt_db()->query("SELECT COUNT(*) FROM jobs WHERE kind = 'publish'")->fetchColumn());
+  assert_eq(false, mktadm_post('/api/mkt/pub-retry', ['id' => $queued])['ok'], 'only failed rows retry');
+  assert_eq(true, mktadm_post('/api/mkt/pub-cancel', ['id' => $queued])['ok']);
+  assert_eq('cancelled', mkt_db()->query("SELECT status FROM publications WHERE id = $queued")->fetchColumn());
+  assert_eq(false, mktadm_post('/api/mkt/pub-cancel', ['id' => $queued])['ok'], 'already cancelled');
+  assert_eq(false, mktadm_post('/api/mkt/pub-retry', ['id' => 99999])['ok'], 'unknown id');
+}
+
+function test_mktadm_pub_retry_refuses_live_post_with_unsaved_status() {
+  [$cid, $vid, [$p1]] = mktadm_setup('approved'); admin_in();
+  $id = mktadm_pub($cid, $vid, $p1, 'ig_image', 'failed', MKT_PUB_SAVED_FAIL . ' M123');
+  $r = mktadm_post('/api/mkt/pub-retry', ['id' => $id]);
+  assert_eq(false, $r['ok']);
+  assert_true(stripos($r['msg'], 'already live') !== false, $r['msg']);
+  assert_eq('failed', mkt_db()->query("SELECT status FROM publications WHERE id = $id")->fetchColumn(), 'row untouched');
+  assert_eq(0, (int)mkt_db()->query("SELECT COUNT(*) FROM jobs WHERE kind = 'publish'")->fetchColumn(), 'no publish job queued');
+  assert_eq(true, mktadm_get('/api/mkt/campaign', ['id' => $cid])['versions'][0]['pieces'][1]['pub_rows'][0]['saved_fail']);
+}
+
+function test_mktadm_publish_status_in_list_and_view() {
+  [$cid, $vid, [$p1, $p2]] = mktadm_setup('approved'); admin_in();
+  $st = fn() => [mktadm_get('/api/mkt/campaigns')['campaigns'][0]['publish_status'], mktadm_get('/api/mkt/campaign', ['id' => $cid])['campaign']['publish_status']];
+  assert_eq([null, null], $st());
+  $a = mktadm_pub($cid, $vid, $p1, 'ig_image', 'posted'); $b = mktadm_pub($cid, $vid, $p2, 'fb_photo', 'queued');
+  assert_eq(['posting', 'posting'], $st());
+  mkt_db()->exec("UPDATE publications SET status = 'by_hand' WHERE id = $b");
+  assert_eq(['posted', 'posted'], $st());
+  mkt_db()->exec("UPDATE publications SET status = 'failed' WHERE id = $b");
+  assert_eq(['partly posted', 'partly posted'], $st());
+}
+function test_mktadm_pub_view_flags_a_not_connected_skip_and_job_labels() {
+  [$cid, $vid, [$p1, $p2]] = mktadm_setup('approved'); admin_in();
+  $a = mktadm_pub($cid, $vid, $p1, 'ig_image', 'skipped', MKT_PUB_NOT_CONNECTED . ' (Instagram)');
+  $b = mktadm_pub($cid, $vid, $p2, 'fb_photo', 'skipped', 'version not current');
+  $rows = array_column(array_merge(...array_column(mktadm_get('/api/mkt/campaign', ['id' => $cid])['versions'][0]['pieces'], 'pub_rows')), 'not_connected', 'id');
+  assert_eq([true, false], [$rows[$a], $rows[$b]]);
+  foreach (['publish', 'social_import', 'mydata_pdf'] as $k) assert_true(isset(MKT_JOB_LABELS[$k]) && MKT_JOB_LABELS[$k] !== $k, "label for $k");
 }

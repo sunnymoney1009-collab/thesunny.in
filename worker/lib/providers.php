@@ -18,26 +18,26 @@ const MKT_STREAM_OVER = 16000; // above this many output tokens the Claude call 
 function provider_json(string $task, string $system, string $prompt, array $schema): array {
   $max = MKT_TASK_MAX_TOKENS[$task] ?? 16000;
   @set_time_limit($max > MKT_STREAM_OVER ? 900 : 300);
-  if (mkt_setting('text_provider', 'claude') === 'gemini') return provider_gemini_json($system, $prompt, $schema, $max);
+  if (mkt_pf('text_provider', 'claude') === 'gemini') return provider_gemini_json($system, $prompt, $schema, $max);
   return provider_claude_json($system, $prompt, $schema, $max);
 }
 
 function provider_claude_client(float $timeout = 280.0): \Anthropic\Client {
-  $key = mkt_secret_get('anthropic_key');
+  $key = mkt_platform_secret('anthropic_key');
   if ($key === '') throw new RuntimeException('Claude API key is not set.');
   // the SDK finds the installed PSR-18 client (symfony/http-client) itself; timeout is the SDK's own request option
   return new \Anthropic\Client(apiKey: $key, requestOptions: ['timeout' => $timeout, 'maxRetries' => 1]);
 }
 
 function provider_claude_json(string $system, string $prompt, array $schema, int $maxTokens = 16000): array {
-  $model = (string)mkt_setting('claude_model', 'claude-opus-5-5');
+  $model = (string)mkt_pf('claude_model', 'claude-opus-5-5');
   if (!in_array($model, MKT_CLAUDE_MODELS, true)) $model = 'claude-opus-5-5';
   $args = [
     'model' => $model,
     'maxTokens' => $maxTokens,
     'system' => [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
     'messages' => [['role' => 'user', 'content' => $prompt]],
-    'outputConfig' => ['effort' => mkt_setting('claude_effort', 'medium'), 'format' => ['type' => 'json_schema', 'schema' => $schema]],
+    'outputConfig' => ['effort' => mkt_pf('claude_effort', 'medium'), 'format' => ['type' => 'json_schema', 'schema' => $schema]],
     'fallbacks' => 'default',
     'betas' => ['server-side-fallback-2026-07-01'],
   ];
@@ -77,7 +77,7 @@ function provider_claude_json(string $system, string $prompt, array $schema, int
 
 /* ---------- OpenAI ---------- */
 function provider_openai_post(string $path, array $body): string {
-  $key = mkt_secret_get('openai_key');
+  $key = mkt_platform_secret('openai_key');
   if ($key === '') throw new RuntimeException('OpenAI API key is not set.');
   @set_time_limit(300);
   $ch = curl_init('https://api.openai.com/v1/' . $path);
@@ -98,8 +98,8 @@ function provider_openai_post(string $path, array $body): string {
 
 /** Image bytes (PNG/JPEG) for $prompt. $size like 1024x1024, 1024x1536, 1536x1024. */
 function provider_image(string $prompt, string $size): array {
-  if (mkt_setting('image_provider', 'openai') === 'gemini') return provider_gemini_image($prompt, $size);
-  $model = (string)mkt_setting('openai_image_model', 'gpt-image-1');
+  if (mkt_pf('image_provider', 'openai') === 'gemini') return provider_gemini_image($prompt, $size);
+  $model = (string)mkt_pf('openai_image_model', 'gpt-image-1');
   $res = provider_openai_post('images/generations', ['model' => $model, 'prompt' => $prompt, 'size' => $size, 'quality' => 'medium', 'n' => 1]);
   $b64 = json_decode($res, true)['data'][0]['b64_json'] ?? null;
   if (!$b64) throw new RuntimeException('OpenAI returned no image.');
@@ -108,10 +108,10 @@ function provider_image(string $prompt, string $size): array {
 
 /** Voice-over bytes. mp3 from OpenAI, wav from Gemini. */
 function provider_voice(string $text, string $lang): array {
-  if (mkt_setting('voice_provider', 'openai') === 'gemini') return provider_gemini_voice($text, $lang);
-  $model = (string)mkt_setting('openai_tts_model', 'gpt-4o-mini-tts');
+  if (mkt_pf('voice_provider', 'openai') === 'gemini') return provider_gemini_voice($text, $lang);
+  $model = (string)mkt_pf('openai_tts_model', 'gpt-4o-mini-tts');
   $res = provider_openai_post('audio/speech', [
-    'model' => $model, 'voice' => mkt_setting('openai_voice', 'alloy'), 'input' => mb_substr($text, 0, 4000), 'response_format' => 'mp3',
+    'model' => $model, 'voice' => mkt_pf('openai_voice', 'alloy'), 'input' => mb_substr($text, 0, 4000), 'response_format' => 'mp3',
     'instructions' => ($lang === 'en' ? 'Indian English accent. ' : 'Natural Hindi (Indian) pronunciation. ') . 'Warm, confident, professional advertisement narrator. Medium pace.',
   ]);
   return ['bytes' => $res, 'ext' => 'mp3', 'provider' => 'openai', 'model' => $model, 'usd' => MKT_VOICE_USD];
@@ -119,7 +119,7 @@ function provider_voice(string $text, string $lang): array {
 
 /* ---------- Google Gemini ---------- */
 function provider_gemini_call(string $path, array $body): array {
-  $key = mkt_secret_get('gemini_key');
+  $key = mkt_platform_secret('gemini_key');
   if ($key === '') throw new RuntimeException('Google Gemini API key is not set.');
   @set_time_limit(300);
   $ch = curl_init('https://generativelanguage.googleapis.com/v1beta/' . $path);
@@ -143,7 +143,7 @@ function provider_gemini_text_of(array $j): string {
 }
 
 function provider_gemini_json(string $system, string $prompt, array $schema, int $maxTokens = 16000): array {
-  $model = (string)mkt_setting('gemini_model', 'gemini-2.5-flash');
+  $model = (string)mkt_pf('gemini_model', 'gemini-2.5-flash');
   $body = [
     'systemInstruction' => ['parts' => [['text' => $system]]],
     'contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
@@ -171,7 +171,7 @@ function provider_gemini_json(string $system, string $prompt, array $schema, int
 }
 
 function provider_gemini_image(string $prompt, string $size): array {
-  $model = (string)mkt_setting('gemini_image_model', 'gemini-2.5-flash-image');
+  $model = (string)mkt_pf('gemini_image_model', 'gemini-2.5-flash-image');
   $ratio = ['1024x1536' => '2:3', '1536x1024' => '3:2'][$size] ?? '1:1';
   $j = provider_gemini_call('models/' . rawurlencode($model) . ':generateContent', [
     'contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
@@ -187,11 +187,11 @@ function provider_gemini_image(string $prompt, string $size): array {
 
 /** Gemini speech comes back as raw 16-bit PCM; wrap it in a WAV header. */
 function provider_gemini_voice(string $text, string $lang): array {
-  $model = (string)mkt_setting('gemini_tts_model', 'gemini-2.5-flash-preview-tts');
+  $model = (string)mkt_pf('gemini_tts_model', 'gemini-2.5-flash-preview-tts');
   $style = ($lang === 'en' ? 'In a warm Indian English accent' : 'In natural Hindi (Indian) pronunciation') . ', as a confident, professional advertisement narrator at a medium pace, say: ';
   $j = provider_gemini_call('models/' . rawurlencode($model) . ':generateContent', [
     'contents' => [['role' => 'user', 'parts' => [['text' => $style . mb_substr($text, 0, 4000)]]]],
-    'generationConfig' => ['responseModalities' => ['AUDIO'], 'speechConfig' => ['voiceConfig' => ['prebuiltVoiceConfig' => ['voiceName' => mkt_setting('gemini_voice', 'Kore')]]]],
+    'generationConfig' => ['responseModalities' => ['AUDIO'], 'speechConfig' => ['voiceConfig' => ['prebuiltVoiceConfig' => ['voiceName' => mkt_pf('gemini_voice', 'Kore')]]]],
   ]);
   $d = $j['candidates'][0]['content']['parts'][0]['inlineData'] ?? null;
   if (!$d || empty($d['data'])) throw new RuntimeException('Gemini returned no audio.');

@@ -5,6 +5,19 @@
 const MKT_ACT_TTL = 604800;                       // 7 days
 const MKT_ACT_ACTIONS = ['approve', 'changes', 'reject'];
 
+// Selects the workspace an approval link belongs to: absent w is the owner workspace; a member w must be a plain positive
+// integer naming an active workspace. False for anything else (the caller answers as for a bad token, touching no DB).
+function mkt_act_ws($w): bool {
+  if ($w === null || $w === '') { if ($w === '') return false; mkt_ws_use(0); return true; }
+  if (!is_string($w) && !is_int($w)) return false;
+  $w = (string)$w;
+  if (!ctype_digit($w) || strlen($w) > 9 || (int)$w <= 0) return false;
+  $st = db()->prepare("SELECT 1 FROM mkt_workspaces WHERE id = ? AND status = 'active'"); $st->execute([(int)$w]);
+  if (!$st->fetchColumn()) return false;
+  mkt_ws_use((int)$w);
+  return true;
+}
+
 function act_hash(string $tok): string { return hash('sha256', $tok); }
 
 // Issues one token per action for this version. Older unused tokens of the campaign stop working.
@@ -75,10 +88,11 @@ function act_do(string $tok, string $note = '', string $ip = '', string $actor =
     $db->prepare('UPDATE versions SET status = ?, decided_at = ?, decision = ?, note = ? WHERE id = ?')
       ->execute([$vstatus, $t, $action, $note === '' ? null : $note, $r['vid']]);
     if ($action === 'approve') $db->prepare("UPDATE campaigns SET status = 'approved' WHERE id = ?")->execute([$r['cid']]);
+    if ($action === 'approve') pub_enqueue((int)$r['vid']);
     if ($action === 'reject') $db->prepare("UPDATE campaigns SET status = 'rejected' WHERE id = ?")->execute([$r['cid']]);
     if ($action === 'changes') job_add('revise', ['version_id' => (int)$r['vid'], 'note' => $note]);
     $db->exec('COMMIT');
-  } catch (Throwable $e) { if ($db->inTransaction()) $db->exec('ROLLBACK'); throw $e; }
+  } catch (Throwable $e) { db_rollback_quiet($db); throw $e; }
 
   // the decision is committed: a busy app.sqlite must not turn it into an error page
   try { audit($actor, 'mkt-' . $action, 'version=' . (int)$r['vid']); } catch (Throwable $e) {
@@ -86,14 +100,30 @@ function act_do(string $tok, string $note = '', string $ip = '', string $actor =
     try { mkt_event('audit_fail', "Audit entry for v{$r['n']} $action failed (" . get_class($e) . ')', (int)$r['cid']); } catch (Throwable $e2) {}
   }
   $tag = "{$r['name']} v{$r['n']}";
+  // member approve: every row by_hand (no platform review approved yet) -> the summary with the files goes out now;
+  // otherwise rows are queued and pub_after sends the summary once they are final, as for the owner
+  $hand = $action === 'approve' && mkt_ws_current() > 0 && pub_campaign_final((int)$r['cid']);
+  // member approve where some rows post and others went by_hand: say both
+  $mixed = $action === 'approve' && mkt_ws_current() > 0 && !$hand
+    && mkt_row("SELECT 1 FROM publications WHERE campaign_id = ? AND status = 'by_hand' LIMIT 1", [(int)$r['cid']]);
   [$subj, $text, $msg] = match ($action) {
-    'approve' => ["Approved: $tag", "Approved: $tag. Nothing is published in Phase 1; content is in the dashboard.", "Approved. Nothing is published in Phase 1; the content is in the dashboard."],
+    'approve' => $mixed
+      ? ["Approved: $tag", "Approved: $tag. Some pieces are posting to your connected accounts now; the rest are ready to post by hand. You will get a mail with the links and the files.", 'Approved. Some pieces are posting now and the rest are ready to post by hand: you will get a mail with the links and the files.']
+      : (!$hand
+      ? ["Approved: $tag", "Approved: $tag. Posting to your connected accounts now; you will get a mail with the links.", "Approved. Posting now: you will get a mail with the links."]
+      : ["Approved: $tag", "Approved: $tag. Your pieces are ready to post by hand; the next mail has the files.", 'Approved. Your pieces are ready to post by hand: you will get a mail with the files.']),
     'changes' => ["Changes received: $tag", 'Changes received; a new version will follow.', 'Changes received. A new version will follow by mail.'],
     default => ["Rejected: $tag", 'Rejected.', 'Rejected. Thank you.'],
   };
-  try { send_notice('AI Marketing Agent – ' . $subj . " [MA-{$r['cid']}v{$r['n']}]", $text, (int)$r['cid']); } catch (Throwable $e) { // the decision is already stored; record the failure without secrets
+  try { send_notice('AI Marketing Agent – ' . $subj . ' ' . mkt_tag((int)$r['cid'], (int)$r['n']), $text, (int)$r['cid']); } catch (Throwable $e) { // the decision is already stored; record the failure without secrets
     error_log('mkt act: confirmation mail failed: ' . get_class($e));
     mkt_event('notice_fail', 'Confirmation mail failed (' . get_class($e) . ')', (int)$r['cid']);
+  }
+  if ($hand) {
+    try { send_publish_summary((int)$r['cid']); } catch (Throwable $e) {
+      error_log('mkt act: publish summary failed: ' . get_class($e));
+      try { mkt_event('publish_summary_fail', 'Summary mail failed (' . get_class($e) . ')', (int)$r['cid']); } catch (Throwable $e2) {}
+    }
   }
   return ['ok' => true, 'state' => 'done', 'action' => $action, 'message' => $msg];
 }
