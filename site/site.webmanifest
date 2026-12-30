@@ -3,8 +3,8 @@
  "short_name": "Sunny Kumar",
  "start_url": "/",
  "display": "standalone",
- "background_color": "#3a2211",
- "theme_color": "#3a2211",
+ "background_color": "#0B1B3F",
+ "theme_color": "#0B1B3F",
  "icons": [
   {
    "src": "/img/icon-192.png",

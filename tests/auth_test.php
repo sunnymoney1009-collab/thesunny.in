@@ -2,20 +2,22 @@
 function call(callable $fn, ...$args): array { try { return $fn(...$args); } catch (JsonOut $j) { return $j->data + ['_status' => $j->status]; } }
 function do_signup(string $email = 'sunny@mail.com', string $pass = 'secret123', string $name = 'Sunny'): array {
   with_key(); $c = captcha_new();
-  return call('signup', ['name' => $name, 'email' => $email, 'password' => $pass, 'captcha' => cap_answer($c), 'ctoken' => $c['token']]);
+  return call('signup', ['name' => $name, 'email' => $email, 'mobile' => '9876543210', 'password' => $pass, 'password2' => $pass, 'captcha' => cap_answer($c), 'ctoken' => $c['token']]);
 }
 function last_link_token(): string { $m = end($GLOBALS['TS_MAIL_FAKE']); preg_match('/\?t=([a-f0-9]+)/', $m[2], $x); return $x[1] ?? ''; }
-function signed_up_verified(string $email = 'sunny@mail.com'): void { do_signup($email); call('verify_email', last_link_token()); }
+function last_otp(): string { $m = end($GLOBALS['TS_MAIL_FAKE']); preg_match('/\b(\d{6})\b/', $m[2], $x); return $x[1] ?? ''; }
+function verify_token_for(string $email = 'sunny@mail.com'): string { return token_issue('verify', (int)user_by_email($email)['id'], VERIFY_TTL); }
+function signed_up_verified(string $email = 'sunny@mail.com'): void { do_signup($email); call('otp_verify', ['email' => norm_email($email), 'code' => last_otp()]); }
 
 function test_signup_then_verify_starts_90_day_trial() {
   $GLOBALS['TS_NOW'] = 1800000000; do_signup();
   $u = db()->query('SELECT * FROM users')->fetch(); assert_eq(null, $u['trial_ends'], 'trial before verify');
-  assert_eq(true, call('verify_email', last_link_token())['ok']);
+  assert_eq(true, call('verify_email', verify_token_for())['ok']);
   $u = db()->query('SELECT * FROM users')->fetch();
   assert_eq(90 * 86400, (int)$u['trial_ends'] - 1800000000);
 }
 function test_email_normalized() {
-  do_signup(' Sunny@Mail.com '); call('verify_email', last_link_token());
+  do_signup(' Sunny@Mail.com '); call('verify_email', verify_token_for());
   $r = call('login', ['email' => 'sunny@mail.com', 'password' => 'secret123']);
   assert_eq(true, $r['ok']); assert_true(!empty($GLOBALS['TS_COOKIE_OUT']['ts_sess']), 'cookie set');
 }
@@ -26,12 +28,12 @@ function test_duplicate_signup_no_second_user() {
 function test_signup_weak_password_refused() { assert_eq(false, do_signup('a@b.co', 'short')['ok']); }
 function test_signup_bad_captcha_refused() {
   with_key(); $c = captcha_new();
-  $r = call('signup', ['name' => 'Sunny', 'email' => 'a@b.co', 'password' => 'secret123', 'captcha' => '99', 'ctoken' => $c['token']]);
+  $r = call('signup', ['name' => 'Sunny', 'email' => 'a@b.co', 'mobile' => '9876543210', 'password' => 'secret123', 'password2' => 'secret123', 'captcha' => '99', 'ctoken' => $c['token']]);
   assert_eq(false, $r['ok']); assert_eq(0, (int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn());
 }
 function test_login_unverified_refused() {
   do_signup(); $r = call('login', ['email' => 'sunny@mail.com', 'password' => 'secret123']);
-  assert_eq(false, $r['ok']); assert_eq('Please verify your email first.', $r['msg']);
+  assert_eq(false, $r['ok']); assert_eq('Please confirm your email. We sent you a code.', $r['msg']);
 }
 function test_wrong_password_rate_limited() {
   signed_up_verified();
@@ -40,11 +42,11 @@ function test_wrong_password_rate_limited() {
   assert_eq('Too many tries. Wait 15 minutes.', $r['msg'] ?? '');
 }
 function test_verify_token_single_use() {
-  do_signup(); $t = last_link_token(); call('verify_email', $t);
+  do_signup(); $t = verify_token_for(); call('verify_email', $t);
   assert_eq(false, call('verify_email', $t)['ok']);
 }
 function test_verify_token_expired() {
-  $GLOBALS['TS_NOW'] = 1800000000; do_signup(); $t = last_link_token();
+  $GLOBALS['TS_NOW'] = 1800000000; do_signup(); $t = verify_token_for();
   $GLOBALS['TS_NOW'] = 1800000000 + 86401; assert_eq(false, call('verify_email', $t)['ok']);
 }
 function test_reset_changes_password() {

@@ -1,0 +1,133 @@
+{
+ "404.html": [
+  "acct-key",
+  "cookie",
+  "nav"
+ ],
+ "about.html": [
+  "acct-key",
+  "cookie",
+  "nav"
+ ],
+ "admin.html": [
+  "a-code",
+  "a-pass",
+  "a-user",
+  "acct-key",
+  "acct-status",
+  "admin-app",
+  "admin-login",
+  "admin-logout",
+  "admin-msg",
+  "admin-panel",
+  "cookie",
+  "nav"
+ ],
+ "contact.html": [
+  "acct-key",
+  "cap-q",
+  "cap-redo",
+  "cookie",
+  "f-cap",
+  "f-email",
+  "f-msg",
+  "f-name",
+  "f-phone",
+  "f-topic",
+  "letter-form",
+  "letter-status",
+  "nav"
+ ],
+ "desk.html": [
+  "acct-key",
+  "acct-status",
+  "cookie",
+  "desk-days",
+  "desk-ends",
+  "desk-logout",
+  "desk-name",
+  "desk-needle",
+  "desk-plans",
+  "desk-projects",
+  "desk-state",
+  "nav"
+ ],
+ "experience.html": [
+  "acct-key",
+  "cookie",
+  "nav"
+ ],
+ "forgot.html": [
+  "acct-key",
+  "acct-status",
+  "cookie",
+  "f-email",
+  "forgot-form",
+  "nav"
+ ],
+ "googled3a751d3ca33e88f.html": [],
+ "index.html": [
+  "acct-key",
+  "cookie",
+  "nav"
+ ],
+ "login.html": [
+  "acct-key",
+  "acct-status",
+  "cookie",
+  "f-email",
+  "f-pass",
+  "login-form",
+  "nav"
+ ],
+ "plans.html": [
+  "acct-key",
+  "acct-status",
+  "cookie",
+  "nav",
+  "plans-list",
+  "plans-note"
+ ],
+ "privacy.html": [
+  "acct-key",
+  "cookie",
+  "nav"
+ ],
+ "reset.html": [
+  "acct-key",
+  "acct-status",
+  "cookie",
+  "f-pass",
+  "nav",
+  "reset-form"
+ ],
+ "services.html": [
+  "acct-key",
+  "cookie",
+  "nav"
+ ],
+ "signup.html": [
+  "acct-key",
+  "acct-status",
+  "cap-q",
+  "cap-redo",
+  "cookie",
+  "f-cap",
+  "f-email",
+  "f-name",
+  "f-pass",
+  "nav",
+  "signup-form"
+ ],
+ "terms.html": [
+  "acct-key",
+  "cookie",
+  "nav"
+ ],
+ "verify.html": [
+  "acct-key",
+  "acct-status",
+  "cookie",
+  "nav"
+ ]
+}

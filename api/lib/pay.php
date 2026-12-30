@@ -46,6 +46,8 @@ function pay_grant(string $orderId, string $payId, ?int $userId = null, ?int $am
     $st = $db->prepare('SELECT days FROM plans WHERE id = ?'); $st->execute([$pay['plan_id']]); $days = (int)$st->fetchColumn();
     $st = $db->prepare('SELECT plan_ends FROM users WHERE id = ?'); $st->execute([$pay['user_id']]); $cur = (int)$st->fetchColumn();
     $db->prepare('UPDATE users SET plan_id = ?, plan_ends = ? WHERE id = ?')->execute([$pay['plan_id'], max(now(), $cur) + $days * 86400, $pay['user_id']]);
+    $newEnds = max(now(), $cur) + $days * 86400;
+    sub_grant_plan((int)$pay['user_id'], (int)$pay['plan_id'], $newEnds); // also lifts an earlier revoke on the plan's projects
     $db->prepare("UPDATE payments SET status = 'paid', pay_id = ? WHERE id = ? AND status = 'created'")->execute([$payId, $pay['id']]);
     $db->commit(); return true;
   } catch (Throwable $e) { $db->rollBack(); throw $e; }

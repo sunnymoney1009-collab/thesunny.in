@@ -3,15 +3,16 @@ services:
     image: nginx:1.27-alpine
     container_name: thesunny-web
     restart: unless-stopped
-    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro", "./tview:/var/www/tview-root:ro", "./erp-dist:/var/www/erp-dist:ro"]
+    volumes: ["./www:/usr/share/nginx/html:ro", "./nginx.conf:/etc/nginx/conf.d/default.conf:ro", "./demo-placeholder:/usr/share/nginx/demo:ro", "./bill:/var/www/bill-root:ro", "./tview:/var/www/tview-root:ro", "./erp-dist:/var/www/erp-dist:ro", "./uploads:/usr/share/nginx/uploads:ro"]
     depends_on: [php]
     networks: [mailcow]
   php:
-    image: php:8.3-fpm-alpine
+    build: ./php
+    image: thesunny-php:2
     container_name: thesunny-php
     restart: unless-stopped
-    volumes: ["./api:/var/www/api:ro", "./php.ini:/usr/local/etc/php/conf.d/zz-thesunny.ini:ro", "./secret/captcha.key:/run/secrets/captcha.key:ro", "./data:/var/www/data"]
-    environment: ["TS_DB=/var/www/data/app.sqlite"]
+    volumes: ["./api:/var/www/api:ro", "./php.ini:/usr/local/etc/php/conf.d/zz-thesunny.ini:ro", "./secret/captcha.key:/run/secrets/captcha.key:ro", "./secret/sso-gst-bill.key:/run/secrets/sso-gst-bill.key:ro", "./data:/var/www/data", "./uploads:/var/www/uploads"]
+    environment: ["TS_DB=/var/www/data/app.sqlite", "TS_UPLOADS=/var/www/uploads"]
     networks: [mailcow]
   # GST Bill demo (bill.thesunny.in): own PHP + own MariaDB on a private network, fake data rebuilt nightly
   bill-php:
@@ -30,6 +31,25 @@ services:
     environment: ["MARIADB_DATABASE=gstbill_demo", "MARIADB_USER=gstbill_demo", "MARIADB_PASSWORD_FILE=/run/secrets/bill-db.pass", "MARIADB_RANDOM_ROOT_PASSWORD=1"]
     volumes: ["./bill-db:/var/lib/mysql", "./secret/bill-db.pass:/run/secrets/bill-db.pass:ro"]
     networks: [bill]
+  # GST Bill real app (gst.thesunny.in): same code as the bill demo in real mode (SSO logins only, one database
+  # + one DB user per customer, provisioned on the first Open). Secrets are files under ./secret, read-only.
+  gst-php:
+    image: thesunny-bill-php:1
+    container_name: thesunny-gst-php
+    restart: unless-stopped
+    environment: ["GST_MODE=real"]
+    volumes: ["./bill:/var/www/bill-root:ro", "./secret/gst-master.key:/run/secrets/gst-master.key:ro", "./secret/gst-prov.pass:/run/secrets/gst-prov.pass:ro", "./secret/sso-gst-bill.key:/run/secrets/sso.key:ro"]
+    depends_on: [gst-db]
+    networks: [mailcow, gst]
+  # customer databases t<id>_gst; root only over the socket inside this container (backups: tools/tenant-backup.sh)
+  gst-db:
+    image: mariadb:11.4
+    container_name: thesunny-gst-db
+    restart: unless-stopped
+    command: ["--innodb-buffer-pool-size=128M", "--performance-schema=OFF", "--skip-name-resolve"]
+    environment: ["MARIADB_ROOT_PASSWORD_FILE=/run/secrets/gst-db-root.pass", "MARIADB_ROOT_HOST=localhost"]
+    volumes: ["./gst-db:/var/lib/mysql", "./gst-db-init:/docker-entrypoint-initdb.d:ro", "./secret/gst-db-root.pass:/run/secrets/gst-db-root.pass:ro", "./secret/gst-prov.pass:/run/secrets/gst-prov.pass:ro"]
+    networks: [gst]
   # Tally Web demo (tally.thesunny.in): Tally Web + fake Tally with an invented company, reset by a nightly restart
   tally:
     build: ./tally
@@ -88,6 +108,8 @@ networks:
   tview:
     internal: true
   bill:
+    internal: true
+  gst:
     internal: true
   hrms:
     internal: true

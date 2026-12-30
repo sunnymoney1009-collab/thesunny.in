@@ -1,15 +1,20 @@
 // Builds the static site pages into ./site (node build.js). Shared header/footer live here.
 const fs = require('fs'), path = require('path');
+const md = require('./tools/md.js');
 const OUT = path.join(__dirname, 'site');
-const V = '12';
+const V = '17';
 // GA4 Measurement ID (e.g. 'G-XXXXXXXXXX'). Empty = analytics off. Loads only after the visitor accepts cookies.
 const GA_ID = 'G-162KZDJS7N';
 // Google Tag Manager container (GA4 tags are configured inside GTM). Loads only after consent.
 const GTM_ID = 'GTM-KFWW5RKV';
 const LEGAL = [['privacy', 'Privacy Policy'], ['terms', 'Terms of Use']];
-const NAV = [['index', 'Home'], ['about', 'About'], ['services', 'Services'], ['projects', 'Projects'], ['experience', 'Experience'], ['contact', 'Contact']];
+const NAV = [['index', 'HOME'], ['about', 'ABOUT ME'], ['services', 'SERVICES'], ['projects', 'ALL PROJECTS'], ['desk', 'MY DASHBOARD'], ['experience', 'EXPERIENCE'], ['blog/', 'BLOG'], ['contact', 'CONTACT']];
+const pageHref = p => p === 'index' ? '/' : p === 'blog/' ? '/blog/' : '/' + p + '.html';
+const OWNER = 'I.T. Professional | Infrastructure &amp; Full-Stack Developer';
+const CTA_TEXT = 'EXPLORE ALL SOFTWARE – START FREE 90-DAY TRIAL';
 
-const url = p => 'https://thesunny.in/' + (p === 'index' ? '' : p + '.html');
+const url = p => 'https://thesunny.in/' + (p === 'index' ? '' : p.endsWith('/') ? p : p + '.html');
+const SHELL = '{{PAGE}}'; // page key used when emitting api/tpl/shell.html (canonical/og:url become placeholders)
 const head = (title, desc, page, extra = '') => `<!DOCTYPE html>
 <html lang="en"${GA_ID ? ` data-ga="${GA_ID}"` : ''}${GTM_ID ? ` data-gtm="${GTM_ID}"` : ''}>
 <head>
@@ -17,11 +22,11 @@ const head = (title, desc, page, extra = '') => `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>
 <meta name="description" content="${desc}">
-${page === '404' ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${url(page)}">`}
+${page === SHELL ? '{{CANONICAL}}' : page === '404' ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${url(page)}">`}
 <meta property="og:type" content="website">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${desc}">
-<meta property="og:url" content="${url(page)}">
+<meta property="og:url" content="${page === SHELL ? '{{URL}}' : url(page)}">
 <meta property="og:site_name" content="Sunny Kumar">
 <meta property="og:locale" content="en_IN">
 <meta property="og:image" content="https://thesunny.in/img/og-sunny.jpg">
@@ -31,28 +36,29 @@ ${page === '404' ? '<meta name="robots" content="noindex">' : `<link rel="canoni
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${desc}">
 <meta name="twitter:image" content="https://thesunny.in/img/og-sunny.jpg">
-<meta name="theme-color" content="#3a2211">
+<meta name="theme-color" content="#0B1B3F">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/playfair.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/js/theme.js?v=${V}"></script>
 <link rel="stylesheet" href="/css/style.css?v=${V}">
 ${extra}</head>
 <body>
 <header class="site-header">
  <div class="wrap">
-  <a class="nameplate brass brushed" href="/" title="Home">
-   <span class="screw l"></span><span class="screw r"></span>
-   <b class="engraved">SUNNY KUMAR</b><small class="engraved">I.T. Professional</small>
+  <a class="brand" href="/" title="Home">
+   <span class="brand-mark" aria-hidden="true">SK</span>
+   <span class="brand-text"><b>Sunny Kumar</b><small>I.T. Professional</small></span>
   </a>
-  <button class="drawer-btn key" aria-expanded="false" aria-controls="nav">Menu</button>
   <nav class="nav" id="nav" aria-label="Main">
-   ${NAV.map(([p, t]) => `<a class="key" data-page="${p}" href="/${p === 'index' ? '' : p + '.html'}">${t}</a>`).join('\n   ')}
-   <a class="key" data-page="login" id="acct-key" href="/login.html">Login</a>
-   <button class="switch brass" aria-pressed="true" title="Desk lamp on/off" aria-label="Desk lamp on or off"><span class="screw t"></span><span class="rocker"></span><span class="screw b"></span></button>
+   ${NAV.map(([p, t]) => `<a class="key" data-page="${p}" href="${pageHref(p)}">${t}</a>`).join('\n   ')}
+   <a class="key" data-page="login" id="acct-key" href="/login.html">LOGIN / SIGN UP</a>
+   <a class="btn btn-cta" href="/projects.html">${CTA_TEXT}</a>
   </nav>
+  <button type="button" class="theme-toggle" aria-label="Switch dark or light theme" aria-pressed="false"><span class="theme-icon" aria-hidden="true"></span></button>
+  <button class="drawer-btn key" aria-expanded="false" aria-controls="nav">Menu</button>
  </div>
 </header>
 <main>
@@ -61,16 +67,15 @@ ${extra}</head>
 const foot = `</main>
 <footer class="site-footer">
  <div class="wrap">
-  <div class="footer-plate brass brushed"><span class="screw tl"></span><span class="screw tr"></span><span class="screw bl"></span><span class="screw br"></span>
-   <b class="engraved">SUNNY KUMAR</b><p class="engraved">Servers &middot; Cloud &middot; Mail &middot; Web Apps</p></div>
-  <div class="footer-links">${NAV.map(([p, t]) => `<a class="key" href="/${p === 'index' ? '' : p + '.html'}">${t}</a>`).join('')}</div>
+  <div class="footer-brand"><b>Sunny Kumar</b><p>${OWNER}</p></div>
+  <div class="footer-links">${NAV.map(([p, t]) => `<a href="${pageHref(p)}">${t}</a>`).join('')}</div>
   <div class="footer-legal">${LEGAL.map(([p, t]) => `<a href="/${p}.html">${t}</a>`).join(' &middot; ')} &middot; <button type="button" data-cookie-settings>Cookie settings</button></div>
   <small>&copy; <span data-year></span> Sunny Kumar &middot; <a href="mailto:info@thesunny.in">info@thesunny.in</a> &middot; thesunny.in</small>
  </div>
 </footer>
 <div class="cookie" id="cookie" role="dialog" aria-label="Cookie choice" hidden>
- <p>&#127850; This site uses one small setting (desk lamp) in your browser. With your OK, it also uses <b>Google Analytics</b> cookies to count visits &mdash; no ads, no selling of data. <a href="/privacy.html">Privacy Policy</a></p>
- <div class="row"><button type="button" class="btn btn-leather" data-consent="denied">Only essential</button><button type="button" class="btn btn-brass brass" data-consent="granted">Accept analytics</button></div>
+ <p>&#127850; This site uses one small setting (your dark or light theme choice) in your browser. With your OK, it also uses <b>Google Analytics</b> cookies to count visits &mdash; no ads, no selling of data. <a href="/privacy.html">Privacy Policy</a></p>
+ <div class="row"><button type="button" class="btn btn-ghost" data-consent="denied">Only essential</button><button type="button" class="btn btn-primary" data-consent="granted">Accept analytics</button></div>
 </div>
 <script src="/js/main.js?v=${V}" defer></script>
 <script src="/js/account.js?v=${V}" defer></script>
@@ -78,7 +83,10 @@ const foot = `</main>
 </html>
 `;
 
-const plaque = t => `<span class="plaque brass brushed engraved"><span class="screw l"></span><span class="screw r"></span>${t}</span>`;
+// ---------- shared page pieces (Task 2 design-system classes only) ----------
+const sectionHead = (eyebrow, h2, p = '') => `<div class="section-head reveal"><span class="eyebrow">${eyebrow}</span><h2>${h2}</h2>${p ? `<p>${p}</p>` : ''}</div>`;
+const pageHero = (eyebrow, h1, p = '', extra = '') => `<section class="hero page-hero"><div class="wrap"><span class="eyebrow">${eyebrow}</span><h1>${h1}</h1>${p ? `<p>${p}</p>` : ''}${extra}</div></section>`;
+const checks = li => `<ul class="check">${li.map(x => `<li>${x}</li>`).join('')}</ul>`;
 
 // ---------- content ----------
 const services = [
@@ -89,14 +97,6 @@ const services = [
   ['📊', 'Tally &amp; ERP Integration', 'Your accounting data, live in the browser.', ['Tally XML / ODBC data sync', 'Receivables, GST &amp; billing tools', 'Multi-company dashboards', 'ERP &harr; Tally invoice links']],
   ['🛡️', 'Backup, Security &amp; VPN', 'Sleep well &mdash; your data has a second home.', ['Automated, verified backups', 'Off-site copy over private VPN', 'Firewall, brute-force protection', 'Failure alerts by email']],
 ];
-const projects = [
-  ['CASE 01', 'DEPLOYED', 'Company Mail Server &rarr; Cloud', 'Moved an organisation&rsquo;s complete email from an ageing on-premise server to a self-hosted Mailcow platform on Oracle Cloud.', ['100+ mailboxes migrated with full history', 'SPF / DKIM / DMARC + cloud relay for delivery', 'Webmail, Outlook &amp; mobile access', 'Added more domains on the same server later'], ['Mailcow', 'Oracle Cloud', 'Docker', 'DNS']],
-  ['CASE 02', 'LIVE', 'Receivables &amp; Tally Sync Platform', 'A web platform where a Windows agent syncs Tally data every few minutes so management sees receivables from anywhere.', ['Multi-company &amp; multi-user access', 'Server-driven sync jobs, auto clean-up', 'Android app wrapper for the team', 'Ageing, follow-ups &amp; GST documents'], ['PHP', 'MySQL', 'Tally XML', 'PowerShell']],
-  ['CASE 03', 'LIVE', 'ERP for a Medical-Device Maker', 'An ERP covering orders, components, inventory, asset bank and staff &mdash; built around the real workflow of branches.', ['Order to delivery tracking', 'Asset &amp; SIM / device register', 'Cloud backups + database mirror', 'Role-based dashboards'], ['React', 'Firebase', 'Supabase', 'Cloudinary']],
-  ['CASE 04', 'LIVE', 'HRMS &amp; Payroll System', 'A modern HR and payroll portal that imported years of data from a legacy payroll package.', ['Employees, attendance &amp; leave', 'Payroll with statutory components', 'Legacy data import &amp; checks', 'Hosted on the company&rsquo;s own server'], ['React', 'Express', 'PostgreSQL', 'IIS']],
-  ['CASE 05', 'RUNNING', 'Automated Tally Backup System', 'Twice-daily snapshot backups of accounting data with verification and an off-site copy over a private VPN.', ['VSS snapshot &rarr; verified zip', '14-copy rotation, disk-space guard', 'Resume-able off-site copy (Tailscale)', 'Email alert on any failure'], ['Windows Server', 'PowerShell', 'Tailscale', 'Robocopy']],
-  ['CASE 06', 'LIVE', 'Remote Access Portal', 'A secure web portal so branch staff reach office systems from anywhere without exposing the servers.', ['Per-user access &amp; approvals', 'Works from any browser', 'Activity log for admins', 'Runs on the company&rsquo;s own server'], ['PHP', 'MySQL', 'Windows Server', 'RDP']],
-];
 const demos = [
   ['gst-bill', 'bill.thesunny.in', '🧾', 'GST Bill', 'GST invoices, customers, items and reports in the browser.'],
   ['tally-web', 'tally.thesunny.in', '📒', 'Tally Web', 'See Tally ledgers, outstanding and vouchers from any browser &mdash; demo company data.'],
@@ -104,234 +104,259 @@ const demos = [
   ['endosmart-erp', 'erp.thesunny.in', '🏭', 'EndoSmart ERP', 'Orders, components, inventory, asset bank and staff &mdash; built for a medical-device maker.'],
   ['tview', 'tview.thesunny.in', '📈', 'TVIEW Receivables', 'Receivables, ageing and follow-ups from Tally data, multi-company &mdash; sample companies.'],
 ];
-const demoCard = ([slug, host, ic, t, d], i) => `<article class="index-card demo-card reveal"><span class="pin ${['', 'g', 'b', 'y'][i % 4]}"></span><span class="icon">${ic}</span>
-  <h3>${t}</h3><p>${d}</p><p class="demo-host">${host}</p>
-  <a class="btn btn-brass brass" data-demo-host="${host}" href="/signup.html">Try free for 90 days &rarr;</a></article>`;
+// demo card: "Live demo" opens the demo address; the trial button keeps data-demo-host
+// (account.js turns it into "Open demo" / "Choose a plan" for logged-in members)
+const demoCard = ([slug, host, ic, t, d]) => `<article class="card-3d demo reveal" data-demo="${slug}"><div class="card-top"><span class="card-icon" aria-hidden="true">${ic}</span><span class="badge badge-trial">FREE 90 DAYS</span></div>
+  <h3><a href="/p/${slug}">${t}</a></h3><p>${d}</p><p class="demo-host">${host}</p>
+  <div class="btn-row"><a class="btn btn-ghost" href="https://${host}/">Live demo</a><a class="btn btn-primary" data-demo-host="${host}" href="/signup.html">Start free trial &rarr;</a></div></article>`;
 const keycaps = [
-  ['Windows Server', 'IIS · RDP', 'dark'], ['Linux', 'Ubuntu', 'dark'], ['Docker', 'Compose', 'dark'], ['Oracle Cloud', 'OCI', 'accent'],
-  ['Mailcow', 'Postfix · Dovecot', ''], ['Cloudflare', 'DNS · SSL', ''], ['Tailscale', 'VPN', ''], ['PowerShell', 'automation', 'dark'],
-  ['React', 'Vite', 'accent'], ['Node.js', 'Express · NestJS', ''], ['PHP', 'MySQL', ''], ['PostgreSQL', 'Prisma', ''],
-  ['Firebase', 'Functions', ''], ['Flutter', 'Android', ''], ['Tally', 'XML · ODBC', 'accent'], ['cPanel', 'hosting', 'dark'],
+  ['Windows Server', 'IIS · RDP'], ['Linux', 'Ubuntu'], ['Docker', 'Compose'], ['Oracle Cloud', 'OCI'],
+  ['Mailcow', 'Postfix · Dovecot'], ['Cloudflare', 'DNS · SSL'], ['Tailscale', 'VPN'], ['PowerShell', 'automation'],
+  ['React', 'Vite'], ['Node.js', 'Express · NestJS'], ['PHP', 'MySQL'], ['PostgreSQL', 'Prisma'],
+  ['Firebase', 'Functions'], ['Flutter', 'Android'], ['Tally', 'XML · ODBC'], ['cPanel', 'hosting'],
 ];
 const gauges = [['Servers &amp; Infra', 92, 'Windows, Linux, uptime'], ['Cloud &amp; Mail', 90, 'OCI, Mailcow, DNS'], ['Web Apps', 86, 'React, Node, PHP'], ['Tally / ERP', 88, 'Sync &amp; dashboards']];
+const steps = [['Listen', 'Understand the problem, the people, the budget'], ['Plan', 'Simple design, clear cost, no surprises'], ['Build', 'Ship in small steps, test on real data'], ['Support', 'Backups, monitoring, quick fixes when needed']];
 
-const card = ([ic, t, d, li], i) => `<article class="index-card reveal"><span class="pin ${['', 'g', 'b', 'y'][i % 4]}"></span><span class="icon">${ic}</span>
-  <h3>${t}</h3><p>${d}</p><ul>${li.map(x => `<li>${x}</li>`).join('')}</ul></article>`;
-const folder = ([tab, st, t, d, li, tags]) => `<article class="folder reveal" data-tab="${tab}"><span class="paperclip"></span><span class="stamp">${st}</span>
-  <h3>${t}</h3><div class="sheet"><p>${d}</p><ul>${li.map(x => `<li>${x}</li>`).join('')}</ul></div>
-  <div class="tags">${tags.map(x => `<span class="tag">${x}</span>`).join('')}</div></article>`;
-const gauge = ([t, v, s]) => `<div class="gauge leather"><div class="dial"><span class="needle" data-value="${v}"></span><span class="hub"></span><span class="val">${v}%</span></div><h3 class="embossed gauge-t">${t}</h3><p>${s}</p></div>`;
-const keycapHtml = ([t, s, c]) => `<span class="keycap ${c}">${t}<small>${s}</small></span>`;
-const cta = `<section class="section"><div class="wrap"><div class="envelope-cta reveal">
-  <div class="stamp-post"><div>THE<br>SUNNY<br>POST</div></div>
-  <div class="wax">SK</div>
-  <h2>Have a server, mail or app problem?</h2>
-  <p>Tell me what is slowing your business down. I usually reply within one working day.</p>
-  <a class="btn btn-brass brass" href="/contact.html">Write me a letter &rarr;</a>
+const card = ([ic, t, d, li]) => `<article class="card-3d reveal"><span class="card-icon" aria-hidden="true">${ic}</span>
+  <h3>${t}</h3><p>${d}</p>${checks(li)}</article>`;
+const stat = ([t, v, s]) => `<div class="card-3d stat reveal"><b>${v}%</b><h3>${t}</h3><div class="meter" aria-hidden="true"><i style="--v:${v}%"></i></div><small>${s}</small></div>`;
+const skills = `<ul class="tag-row skills reveal">${keycaps.map(([t, s]) => `<li class="chip">${t}<small>${s}</small></li>`).join('')}</ul>`;
+const cta = `<section class="section"><div class="wrap"><div class="glass band reveal">
+  <div><span class="eyebrow">Let&rsquo;s talk</span><h2>Have a server, mail or app problem?</h2>
+  <p>Tell me what is slowing your business down. I usually reply within one working day.</p></div>
+  <div class="btn-row"><a class="btn btn-primary" href="/contact.html">Write me a letter &rarr;</a><a class="btn btn-ghost" href="/projects.html">Explore my software</a></div>
 </div></div></section>`;
 
 const ld = `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [
-  { '@type': 'Person', '@id': 'https://thesunny.in/#sunny', name: 'Sunny Kumar', jobTitle: 'I.T. Professional', url: 'https://thesunny.in/', image: 'https://thesunny.in/img/sunny-square.jpg', email: 'mailto:info@thesunny.in', address: { '@type': 'PostalAddress', addressCountry: 'IN' },
+  { '@type': 'Person', '@id': 'https://thesunny.in/#sunny', name: 'Sunny Kumar', jobTitle: 'I.T. Professional | Infrastructure & Full-Stack Developer', url: 'https://thesunny.in/', image: 'https://thesunny.in/img/sunny-square.jpg', email: 'mailto:info@thesunny.in', address: { '@type': 'PostalAddress', addressCountry: 'IN' },
     knowsAbout: ['IT infrastructure', 'Windows Server', 'Linux', 'Email hosting', 'Oracle Cloud', 'Docker', 'Tally integration', 'Web development', 'React', 'Node.js', 'PHP'] },
   { '@type': 'WebSite', '@id': 'https://thesunny.in/#site', url: 'https://thesunny.in/', name: 'Sunny Kumar — I.T. Professional', publisher: { '@id': 'https://thesunny.in/#sunny' } }] })}</script>
 `;
 const pages = {};
 pages.index = head('Sunny Kumar — I.T. Professional | Servers, Cloud, Mail & Web Apps', 'Sunny Kumar is an I.T. professional in India: servers, cloud hosting, business email, Tally integration and custom web apps.', 'index', ld) + `
 <section class="hero"><div class="wrap hero-grid">
- <div class="leather">
-  <span class="eyebrow">Hello, namaste &mdash;</span>
-  <h1 class="embossed">I&rsquo;m <span class="gold-foil">Sunny Kumar</span></h1>
-  <div class="role">I.T. Professional &middot; Infrastructure &amp; Full-Stack Developer</div>
-  <p class="lede">I keep businesses running &mdash; servers that don&rsquo;t hang, email that always arrives, backups that are really there, and web apps built around how your team actually works.</p>
-  <div class="cta"><a class="btn btn-brass brass" href="/projects.html">See my work &rarr;</a><a class="btn btn-leather" href="/contact.html">Let&rsquo;s talk</a></div>
-  <div class="status-led"><i></i> Available for new projects &amp; IT support</div>
+ <div>
+  <span class="eyebrow">Hello, namaste</span>
+  <h1>I&rsquo;m <em>Sunny Kumar</em></h1>
+  <p class="role">${OWNER}</p>
+  <p>I keep businesses running &mdash; servers that don&rsquo;t hang, email that always arrives, backups that are really there, and web apps built around how your team actually works.</p>
+  <div class="btn-row"><a class="btn btn-cta" href="/projects.html">${CTA_TEXT}</a><a class="btn btn-ghost" href="/contact.html">Contact me</a></div>
+  <p class="avail">Available for new projects &amp; IT support</p>
  </div>
- <div class="frame-wrap">
-  <div class="frame brass brushed"><div class="mat"><picture><source srcset="/img/sunny-kumar-sm.webp 360w, /img/sunny-kumar.webp 800w" sizes="(max-width:980px) 80vw, 460px" type="image/webp"><img src="/img/sunny-kumar.jpg" srcset="/img/sunny-kumar-sm.jpg 360w, /img/sunny-kumar.jpg 800w" sizes="(max-width:980px) 80vw, 460px" width="800" height="904" alt="Sunny Kumar, I.T. Professional, smiling in a navy blazer" fetchpriority="high"></picture></div>
-   <span class="label brass engraved">SUNNY KUMAR</span></div>
-  <div class="badge" aria-hidden="true"><div class="clip brass"></div><picture><source srcset="/img/sunny-kumar-sm.webp" type="image/webp"><img src="/img/sunny-kumar-sm.jpg" width="360" height="407" alt="" loading="lazy"></picture><b>SUNNY KUMAR</b>IT / SYSTEMS<div class="bar"></div></div>
- </div>
+ <figure class="glass hero-photo"><picture><source srcset="/img/sunny-kumar-sm.webp 360w, /img/sunny-kumar.webp 800w" sizes="(max-width:900px) 88vw, 460px" type="image/webp"><img src="/img/sunny-kumar.jpg" srcset="/img/sunny-kumar-sm.jpg 360w, /img/sunny-kumar.jpg 800w" sizes="(max-width:900px) 88vw, 460px" width="800" height="904" alt="Sunny Kumar, I.T. Professional, smiling in a navy blazer" fetchpriority="high"></picture>
+  <figcaption><b>Sunny Kumar</b><span>IT / Systems</span></figcaption></figure>
 </div></section>
 
-<section class="section" style="padding-top:30px"><div class="wrap">
- <div class="section-title">${plaque('Instrument Panel')}<h2 class="gold-foil" style="margin-top:16px">Skills at a glance</h2><p>What I work on every day &mdash; my own reading of the dials.</p></div>
- <div class="gauges">${gauges.map(gauge).join('')}</div>
-</div></section>
-
-<section class="section"><div class="wrap">
- <div class="section-title">${plaque('What I Do')}<h2 class="gold-foil" style="margin-top:16px">Pinned to my board</h2></div>
- <div class="cork"><div class="cards">${services.slice(0, 3).map(card).join('')}</div>
-  <p style="text-align:center;margin-top:34px"><a class="btn btn-leather" href="/services.html">All six services &rarr;</a></p></div>
+<section class="section section-tight"><div class="wrap">
+ ${sectionHead('Strengths', 'Skills at a glance', 'What I work on every day &mdash; my own reading of where I am strongest.')}
+ <div class="grid-4">${gauges.map(stat).join('')}</div>
+ ${skills}
 </div></section>
 
 <section class="section"><div class="wrap">
- <div class="section-title">${plaque('Case Files')}<h2 class="gold-foil" style="margin-top:16px">Recent work</h2><p>Real systems, running in production today.</p></div>
- <div class="folders">${projects.slice(0, 3).map(folder).join('')}</div>
- <p style="text-align:center;margin-top:40px"><a class="btn btn-brass brass" href="/projects.html">Open all case files &rarr;</a></p>
+ ${sectionHead('What I Do', 'Services', 'From a single mailbox to a full company IT setup &mdash; pick what you need.')}
+ <div class="grid-3">${services.map(card).join('')}</div>
+ <p class="btn-row center"><a class="btn btn-ghost" href="/services.html">All six services &rarr;</a></p>
 </div></section>
 
 <section class="section"><div class="wrap">
- <div class="section-title">${plaque('How I Work')}<h2 class="gold-foil" style="margin-top:16px">Four simple steps</h2></div>
- <div class="crt reveal"><div class="screen" data-type='["sunny@desk:~$ ./start-project --client you","[1/4] LISTEN   Understand the problem, the people, the budget","[2/4] PLAN     Simple design, clear cost, no surprises","[3/4] BUILD    Ship in small steps, test on real data","[4/4] SUPPORT  Backups, monitoring, quick fixes when needed","Status: READY  (reply within 1 working day)"]'>sunny@desk:~$ ./start-project</div>
-  <div class="knobs"><span class="power"></span><span class="knob"></span><span class="knob"></span></div></div>
+ ${sectionHead('Software', 'Try my software &mdash; free for 90 days', 'Sign up once and open every demo on its own address. Demo data only &mdash; no real company data.')}
+ <div class="grid-3">${demos.map(demoCard).join('')}</div>
+ <p class="btn-row center"><a class="btn btn-ghost" href="/projects.html">All projects &amp; case studies &rarr;</a></p>
+</div></section>
+
+<section class="section"><div class="wrap">
+ ${sectionHead('How I Work', 'Four simple steps', 'Status: ready &mdash; I reply within 1 working day.')}
+ <ol class="grid-4 steps">${steps.map(([t, d], i) => `<li class="card reveal"><span class="step-n">${i + 1}</span><h3>${t}</h3><p>${d}</p></li>`).join('')}</ol>
 </div></section>
 ${cta}` + foot;
 
 pages.about = head('About Sunny Kumar — I.T. Professional', 'About Sunny Kumar: an I.T. professional who manages servers, mail, cloud and builds business web apps.', 'about') + `
-<section class="page-hero"><div class="wrap">${plaque('About Me')}<h1 class="gold-foil">The person behind the servers</h1><p>Practical, hands-on and calm under pressure &mdash; the person you call when something important stops working.</p></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap">
- <div class="journal reveal">
-  <div class="page left">
-   <div class="polaroid"><span class="tape"></span><picture><source srcset="/img/sunny-kumar.webp" type="image/webp"><img src="/img/sunny-kumar.jpg" width="800" height="904" alt="Portrait of Sunny Kumar" loading="lazy"></picture><span>Sunny Kumar</span></div>
-   <ul class="facts">
-    <li><b>Name</b> Sunny Kumar</li>
-    <li><b>Role</b> I.T. Professional</li>
-    <li><b>Focus</b> Infrastructure, cloud &amp; web apps</li>
-    <li><b>Based in</b> India &middot; works remotely too</li>
-    <li><b>Languages</b> Hindi, English</li>
-    <li><b>Email</b> <a href="mailto:info@thesunny.in">info@thesunny.in</a></li>
-   </ul>
-  </div>
-  <div class="page right">
-   <h2>Hi, I&rsquo;m Sunny.</h2>
-   <p>I look after the technology that a growing company depends on &mdash; office servers, remote access for branches, the mail server, accounting data and the custom software in between.</p>
-   <p>Over time I moved from &ldquo;fixing things&rdquo; to <span class="handwrite">building things</span>: ERP and HR systems, a Tally sync platform used daily by management, automated backups, and a full move of company email to the cloud.</p>
-   <p>I like simple solutions that the team can actually use, honest timelines, and leaving every system better documented than I found it.</p>
-   <p class="handwrite" style="font-size:1.15rem;margin-top:24px">&mdash; Sunny</p>
-  </div>
+${pageHero('About Me', 'The person behind the servers', 'Practical, hands-on and calm under pressure &mdash; the person you call when something important stops working.')}
+<section class="section section-tight"><div class="wrap split about-split">
+ <aside class="glass panel">
+  <figure class="hero-photo flat"><picture><source srcset="/img/sunny-kumar.webp" type="image/webp"><img src="/img/sunny-kumar.jpg" width="800" height="904" alt="Portrait of Sunny Kumar" loading="lazy"></picture></figure>
+  <ul class="facts">
+   <li><b>Name</b> Sunny Kumar</li>
+   <li><b>Role</b> I.T. Professional</li>
+   <li><b>Focus</b> Infrastructure, cloud &amp; web apps</li>
+   <li><b>Based in</b> India &middot; works remotely too</li>
+   <li><b>Languages</b> Hindi, English</li>
+   <li><b>Email</b> <a href="mailto:info@thesunny.in">info@thesunny.in</a></li>
+  </ul>
+ </aside>
+ <div class="prose">
+  <h2>Hi, I&rsquo;m Sunny.</h2>
+  <p>I look after the technology that a growing company depends on &mdash; office servers, remote access for branches, the mail server, accounting data and the custom software in between.</p>
+  <p>Over time I moved from &ldquo;fixing things&rdquo; to <strong>building things</strong>: ERP and HR systems, a Tally sync platform used daily by management, automated backups, and a full move of company email to the cloud.</p>
+  <p>I like simple solutions that the team can actually use, honest timelines, and leaving every system better documented than I found it.</p>
+  <p>&mdash; Sunny</p>
+  <h2>Where I work</h2>
+  <ol class="timeline">
+   <li><small>Present</small><h3>I.T. Infrastructure &amp; Systems Lead</h3><p>Medical-device manufacturer &middot; India (head office + branches)</p></li>
+   <li><small>Present</small><h3>Independent Developer &amp; IT Consultant</h3><p>thesunny.in &middot; remote</p></li>
+  </ol>
+  <p><a href="/experience.html">See my full experience &rarr;</a></p>
  </div>
 </div></section>
 <section class="section"><div class="wrap">
- <div class="section-title">${plaque('My Toolbox')}<p>Press a key &mdash; these are the tools I use every week.</p></div>
- <div class="leather reveal"><div class="keycaps">${keycaps.map(keycapHtml).join('')}</div></div>
+ ${sectionHead('My Toolbox', 'Tools I use every week')}
+ ${skills}
 </div></section>
 <section class="section"><div class="wrap">
- <div class="section-title">${plaque('What I Believe')}</div>
- <div class="cork"><div class="cards">
-  ${card(['🔧', 'Keep it simple', 'The best system is the one your team understands.', ['Plain-language explanations', 'No unnecessary tools or fees']], 0)}
-  ${card(['💾', 'Backups first', 'Before any change, there is a copy to go back to.', ['Tested restores', 'Changes made off-hours']], 1)}
-  ${card(['📒', 'Write it down', 'Every server, password vault and process documented.', ['Handover-ready notes', 'No single point of failure']], 2)}
- </div></div>
+ ${sectionHead('What I Believe', 'How I like to work')}
+ <div class="grid-3">
+  ${card(['🔧', 'Keep it simple', 'The best system is the one your team understands.', ['Plain-language explanations', 'No unnecessary tools or fees']])}
+  ${card(['💾', 'Backups first', 'Before any change, there is a copy to go back to.', ['Tested restores', 'Changes made off-hours']])}
+  ${card(['📒', 'Write it down', 'Every server, password vault and process documented.', ['Handover-ready notes', 'No single point of failure']])}
+ </div>
 </div></section>
 ${cta}` + foot;
 
 pages.services = head('Services — Sunny Kumar | IT Infrastructure, Email, Cloud & Web Apps', 'Services by Sunny Kumar: server management, business email hosting, cloud & DNS, web/app development, Tally integration, backups and VPN.', 'services') + `
-<section class="page-hero"><div class="wrap">${plaque('Services')}<h1 class="gold-foil">Everything pinned to my board</h1><p>From a single mailbox to a full company IT setup &mdash; pick what you need.</p></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap">
- <div class="cork"><div class="cards">${services.map(card).join('')}</div></div>
+${pageHero('Services', 'Everything your business IT needs', 'From a single mailbox to a full company IT setup &mdash; pick what you need.')}
+<section class="section section-tight"><div class="wrap">
+ <div class="grid-3">${services.map(card).join('')}</div>
 </div></section>
 <section class="section"><div class="wrap">
- <div class="section-title">${plaque('Ways To Work Together')}</div>
- <div class="gauges plans">
-  <div class="leather reveal"><span class="eyebrow">Option 1</span><h3 class="embossed" style="font-size:1.6rem;margin:8px 0">One-time Setup</h3><p style="color:#dbe8dc">A defined job &mdash; new mail server, migration, SSL, backup system &mdash; with a fixed quote up front.</p></div>
-  <div class="leather reveal"><span class="eyebrow">Option 2</span><h3 class="embossed" style="font-size:1.6rem;margin:8px 0">Monthly Support</h3><p style="color:#dbe8dc">Ongoing care for servers, mail and backups: monitoring, updates, and quick help when something breaks.</p></div>
-  <div class="leather reveal"><span class="eyebrow">Option 3</span><h3 class="embossed" style="font-size:1.6rem;margin:8px 0">Custom Build</h3><p style="color:#dbe8dc">A web app, dashboard or Android app built in small, visible steps with your team&rsquo;s feedback.</p></div>
+ ${sectionHead('Ways To Work Together', 'Pick how we work')}
+ <div class="grid-3">
+  <article class="card-3d reveal"><span class="eyebrow">Option 1</span><h3 class="option-t">One-time Setup</h3><p>A defined job &mdash; new mail server, migration, SSL, backup system &mdash; with a fixed quote up front.</p></article>
+  <article class="card-3d reveal"><span class="eyebrow">Option 2</span><h3 class="option-t">Monthly Support</h3><p>Ongoing care for servers, mail and backups: monitoring, updates, and quick help when something breaks.</p></article>
+  <article class="card-3d reveal"><span class="eyebrow">Option 3</span><h3 class="option-t">Custom Build</h3><p>A web app, dashboard or Android app built in small, visible steps with your team&rsquo;s feedback.</p></article>
  </div>
-</div></section>
-${cta}` + foot;
-
-pages.projects = head('Projects — Sunny Kumar | Live Demos & Case Files', 'Try Sunny Kumar\'s projects free for 90 days: GST Bill, Tally Web, HRMS & Payroll, EndoSmart ERP and TVIEW receivables. Plus case files.', 'projects') + `
-<section class="page-hero"><div class="wrap">${plaque('Projects')}<h1 class="gold-foil">Try my projects &mdash; free for 90 days</h1><p>Sign up once and open every demo below on its own address. Demo data only &mdash; no real company data.</p></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap">
- <div class="cork"><div class="cards">${demos.map(demoCard).join('')}</div></div>
- <p style="text-align:center;margin-top:30px"><a class="btn btn-leather" href="/plans.html">See plans after the trial &rarr;</a></p>
-</div></section>
-<section class="section"><div class="wrap">
- <div class="section-title">${plaque('Case Files')}<h2 class="gold-foil" style="margin-top:16px">How they were built</h2><p>Client names are kept private &mdash; the work speaks for itself.</p></div>
- <div class="folders">${projects.map(folder).join('')}</div>
 </div></section>
 ${cta}` + foot;
 
 pages.experience = head('Experience — Sunny Kumar | Resume', 'Experience and skills of Sunny Kumar, I.T. professional: infrastructure, cloud, email, Tally/ERP and web development.', 'experience') + `
-<section class="page-hero"><div class="wrap">${plaque('Experience')}<h1 class="gold-foil">From the notebook</h1><p>What I do, where, and the skills I bring to every job.</p></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap">
- <div class="notebook reveal"><div class="rings"><span></span><span></span><span></span><span></span><span></span><span></span></div>
-  <div class="timeline-item"><div class="when">Present</div><h3>I.T. Infrastructure &amp; Systems Lead</h3><div class="where">Medical-device manufacturer &middot; India (head office + branches)</div>
-   <ul><li>Run Windows servers, remote desktop access and accounting systems for many branches</li><li>Moved company email to a self-hosted cloud mail platform</li><li>Built and maintain in-house ERP, HRMS and Tally dashboards</li><li>Designed the automated backup &amp; off-site copy system</li></ul></div>
-  <div class="timeline-item"><div class="when">Present</div><h3>Independent Developer &amp; IT Consultant</h3><div class="where">thesunny.in &middot; remote</div>
-   <ul><li>Business email hosting and domain / DNS setup for clients</li><li>Web apps, admin panels and Android apps</li><li>Website hosting, SSL and migrations</li></ul></div>
-  <div class="timeline-item"><div class="when">Always</div><h3>Learning &amp; Building</h3><div class="where">Cloud, automation, security</div>
-   <ul><li>Oracle Cloud, Docker and Linux administration</li><li>PowerShell automation for Windows environments</li><li>Modern web stacks: React, Node.js, PostgreSQL</li></ul></div>
- </div>
+${pageHero('Experience', 'Experience &amp; skills', 'What I do, where, and the skills I bring to every job.')}
+<section class="section section-tight"><div class="wrap">
+ <div class="glass panel"><ol class="timeline">
+  <li><small>Present</small><h3>I.T. Infrastructure &amp; Systems Lead</h3><p class="where">Medical-device manufacturer &middot; India (head office + branches)</p>
+   ${checks(['Run Windows servers, remote desktop access and accounting systems for many branches', 'Moved company email to a self-hosted cloud mail platform', 'Built and maintain in-house ERP, HRMS and Tally dashboards', 'Designed the automated backup &amp; off-site copy system'])}</li>
+  <li><small>Present</small><h3>Independent Developer &amp; IT Consultant</h3><p class="where">thesunny.in &middot; remote</p>
+   ${checks(['Business email hosting and domain / DNS setup for clients', 'Web apps, admin panels and Android apps', 'Website hosting, SSL and migrations'])}</li>
+  <li><small>Always</small><h3>Learning &amp; Building</h3><p class="where">Cloud, automation, security</p>
+   ${checks(['Oracle Cloud, Docker and Linux administration', 'PowerShell automation for Windows environments', 'Modern web stacks: React, Node.js, PostgreSQL'])}</li>
+ </ol></div>
 </div></section>
 <section class="section"><div class="wrap">
- <div class="section-title">${plaque('Skill Dials')}<h2 class="gold-foil" style="margin-top:16px">Skills at a glance</h2></div>
- <div class="gauges">${gauges.map(gauge).join('')}</div>
+ ${sectionHead('Strengths', 'Skills at a glance')}
+ <div class="grid-4">${gauges.map(stat).join('')}</div>
 </div></section>
 <section class="section"><div class="wrap">
- <div class="section-title">${plaque('Keyboard Of Skills')}</div>
- <div class="leather reveal"><div class="keycaps">${keycaps.map(keycapHtml).join('')}</div></div>
+ ${sectionHead('Toolbox', 'Tools I use every week')}
+ ${skills}
 </div></section>
 ${cta}` + foot;
 
+const capRow = '<div class="captcha"><label for="f-cap"><span>Quick check &mdash; what is <span class="q" id="cap-q">&hellip;</span> ?</span><input id="f-cap" name="captcha" inputmode="numeric" required maxlength="3" autocomplete="off"></label><button type="button" class="btn btn-ghost" id="cap-redo">New sum</button><input type="hidden" name="ctoken" value=""></div>';
+const fld = (id, label, attrs) => `<label for="${id}">${label}<input id="${id}" ${attrs}></label>`;
+
 pages.contact = head('Contact — Sunny Kumar | info@thesunny.in', 'Contact Sunny Kumar for IT support, business email, cloud hosting or a custom web app. Email info@thesunny.in.', 'contact') + `
-<section class="page-hero"><div class="wrap">${plaque('Contact')}<h1 class="gold-foil">Write me a letter</h1><p>Fill in the blanks, press <b>Seal &amp; send</b> &mdash; your letter goes straight to <b>info@thesunny.in</b>.</p></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap">
- <form class="letter paper reveal" id="letter-form" action="/send.php" method="post" novalidate>
-  <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div><input type="hidden" name="ts" value="">
-  <div class="head"><div><h2 style="font-size:1.6rem">Dear Sunny,</h2><span class="handwrite">thesunny.in</span></div><div class="wax" style="width:64px;height:64px;font-size:1.1rem;margin:0">SK</div></div>
-  <div class="row"><div><label for="f-name">My name is</label><input id="f-name" name="name" required minlength="2" maxlength="80" autocomplete="name"></div>
-   <div><label for="f-email">You can reply to</label><input id="f-email" name="email" type="email" required maxlength="120" autocomplete="email"></div></div>
-  <div class="row"><div><label for="f-phone">Phone (optional)</label><input id="f-phone" name="phone" type="tel" maxlength="25" autocomplete="tel"></div>
-   <div><label for="f-topic">I need help with</label><select id="f-topic" name="topic">
-    <option>Business email</option><option>Servers / IT support</option><option>Cloud hosting / DNS</option><option>Web or app development</option><option>Tally / ERP integration</option><option>Backups &amp; security</option><option>Plan / subscription</option><option>Something else</option></select></div></div>
-  <label for="f-msg">Here&rsquo;s what&rsquo;s going on</label><textarea id="f-msg" name="message" required minlength="10" maxlength="5000"></textarea>
-  <div class="captcha"><div><label for="f-cap">Quick check &mdash; what is <span class="q" id="cap-q">&hellip;</span> ?</label><input id="f-cap" name="captcha" inputmode="numeric" required maxlength="3" autocomplete="off"></div><button type="button" class="redo" id="cap-redo">new sum</button><input type="hidden" name="ctoken" value=""></div>
-  <div class="sign"><span class="handwrite">Thanks!</span><button class="btn btn-brass brass" type="submit">Seal &amp; send &rarr;</button></div>
-  <p class="handwrite" style="font-size:.85rem;margin-top:14px">Your details are used only to reply to you &mdash; see the <a href="/privacy.html">Privacy Policy</a>.</p>
+${pageHero('Contact', 'Write me a letter', 'Fill in the blanks, press <b>Seal &amp; send</b> &mdash; your letter goes straight to <b>info@thesunny.in</b>.')}
+<section class="section section-tight"><div class="wrap split">
+ <form class="glass panel form" id="letter-form" action="/send.php" method="post" novalidate>
+  <div class="sr-only" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div><input type="hidden" name="ts" value="">
+  <h2>Dear Sunny,</h2>
+  <div class="grid-2">${fld('f-name', 'My name is', 'name="name" required minlength="2" maxlength="80" autocomplete="name"')}${fld('f-email', 'You can reply to', 'name="email" type="email" required maxlength="120" autocomplete="email"')}</div>
+  <div class="grid-2">${fld('f-phone', 'Phone (optional)', 'name="phone" type="tel" maxlength="25" autocomplete="tel"')}
+   <label for="f-topic">I need help with<select id="f-topic" name="topic">
+    <option>Business email</option><option>Servers / IT support</option><option>Cloud hosting / DNS</option><option>Web or app development</option><option>Tally / ERP integration</option><option>Backups &amp; security</option><option>Plan / subscription</option><option>Something else</option></select></label></div>
+  <label for="f-msg">Here&rsquo;s what&rsquo;s going on<textarea id="f-msg" name="message" required minlength="10" maxlength="5000"></textarea></label>
+  ${capRow}
+  <div class="btn-row"><button class="btn btn-primary" type="submit">Seal &amp; send &rarr;</button><span class="form-note">&mdash; Sunny</span></div>
+  <p class="form-note">Your details are used only to reply to you &mdash; see the <a href="/privacy.html">Privacy Policy</a>.</p>
   <p id="letter-status" class="letter-status" role="status" aria-live="polite" hidden></p>
  </form>
- <div class="contact-cards">
-  <div class="rolodex reveal"><div class="ic">✉️</div><h3>Email</h3><a href="mailto:info@thesunny.in">info@thesunny.in</a></div>
-  <div class="rolodex reveal"><div class="ic">🌐</div><h3>Website</h3><a href="https://thesunny.in">thesunny.in</a></div>
-  <div class="rolodex reveal"><div class="ic">⏱️</div><h3>Reply time</h3><p>Within 1 working day</p></div>
+ <div class="stack">
+  <div class="card-3d reveal"><span class="card-icon" aria-hidden="true">✉️</span><h3>Email</h3><a href="mailto:info@thesunny.in">info@thesunny.in</a></div>
+  <div class="card-3d reveal"><span class="card-icon" aria-hidden="true">🌐</span><h3>Website</h3><a href="https://thesunny.in">thesunny.in</a></div>
+  <div class="card-3d reveal"><span class="card-icon" aria-hidden="true">⏱️</span><h3>Reply time</h3><p>Within 1 working day</p></div>
  </div>
 </div></section>` + foot;
 
-pages['404'] = head('Page not found — Sunny Kumar', 'This page could not be found.', '404') + `
-<section class="page-hero"><div class="wrap">${plaque('Error 404')}<h1 class="gold-foil">This file is missing from the cabinet</h1><p>The page you were looking for isn&rsquo;t here.</p><p style="margin-top:26px"><a class="btn btn-brass brass" href="/">Back to the desk &rarr;</a></p></div></section>` + foot;
+pages['404'] = head('Page not found — Sunny Kumar', 'This page could not be found. Use the menu to go back to the home page, my projects, the blog or the contact page.', '404') + `
+${pageHero('Error 404', 'This page is missing', 'The page you were looking for isn&rsquo;t here.', '<div class="btn-row"><a class="btn btn-primary" href="/">Back to home &rarr;</a><a class="btn btn-ghost" href="/projects.html">Explore my software</a></div>')}` + foot;
 
-const acct = (h1, intro, body) => `<section class="page-hero"><div class="wrap">${plaque(h1)}<h1 class="gold-foil">${intro}</h1></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap">${body}</div></section>`;
+// account pages: glass panel + form; ids and field names unchanged (account.js / admin.js use them)
+const acct = (eyebrow, h1, body, narrow = true) => `${pageHero(eyebrow, h1)}
+<section class="section section-tight"><div class="wrap">${narrow ? `<div class="narrow">${body}</div>` : body}</div></section>`;
 const status = '<p id="acct-status" class="letter-status" role="status" aria-live="polite" hidden></p>';
-const capRow = '<div class="captcha"><div><label for="f-cap">Quick check &mdash; what is <span class="q" id="cap-q">&hellip;</span> ?</label><input id="f-cap" name="captcha" inputmode="numeric" required maxlength="3" autocomplete="off"></div><button type="button" class="redo" id="cap-redo">new sum</button><input type="hidden" name="ctoken" value=""></div>';
-const form = (id, inner, btn) => `<form class="letter paper acct-form reveal" id="${id}" novalidate>${inner}<div class="sign"><span class="handwrite">thesunny.in</span><button class="btn btn-brass brass" type="submit">${btn}</button></div>${status}</form>`;
-const fld = (id, label, attrs) => `<label for="${id}">${label}</label><input id="${id}" ${attrs}>`;
+const form = (id, inner, btn) => `<form class="glass panel form" id="${id}" novalidate>${inner}<button class="btn btn-primary" type="submit">${btn}</button>${status}</form>`;
 pages.signup = head('Sign up — thesunny.in | 90-day free trial', 'Create a free thesunny.in account and try every project demo for 90 days.', 'signup', '<meta name="robots" content="noindex">\n') + acct('Sign up', 'Start your 90-day free trial', form('signup-form',
   fld('f-name', 'Your name', 'name="name" required minlength="2" maxlength="80" autocomplete="name"') + fld('f-email', 'Email', 'name="email" type="email" required maxlength="120" autocomplete="email"') +
-  fld('f-pass', 'Password (8+ characters)', 'name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"') + capRow +
-  '<p class="handwrite" style="font-size:.85rem;margin-top:14px">By signing up you accept the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>. Already have an account? <a href="/login.html">Log in</a></p>', 'Create account &rarr;')) + foot;
+  fld('f-mobile', 'Mobile number', 'name="mobile" type="tel" required autocomplete="tel" maxlength="20"') +
+  fld('f-pass', 'Password (8+ characters)', 'name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"') +
+  fld('f-pass2', 'Confirm password', 'name="password2" type="password" required minlength="8" maxlength="200" autocomplete="new-password"') + capRow +
+  '<p class="form-note">By signing up you accept the <a href="/terms.html">Terms</a> and <a href="/privacy.html">Privacy Policy</a>. Already have an account? <a href="/login.html">Log in</a></p>', 'Create account &rarr;')) + foot;
 pages.login = head('Log in — thesunny.in', 'Log in to your thesunny.in desk.', 'login', '<meta name="robots" content="noindex">\n') + acct('Log in', 'Welcome back to your desk', form('login-form',
   fld('f-email', 'Email', 'name="email" type="email" required maxlength="120" autocomplete="email"') + fld('f-pass', 'Password', 'name="password" type="password" required autocomplete="current-password"') +
-  '<p class="handwrite" style="font-size:.85rem;margin-top:14px"><a href="/forgot.html">Forgot password?</a> &middot; New here? <a href="/signup.html">Start a free trial</a></p>', 'Log in &rarr;')) + foot;
-pages.verify = head('Confirm email — thesunny.in', 'Confirm your thesunny.in email.', 'verify', '<meta name="robots" content="noindex">\n') + acct('Confirm email', 'Confirming your email&hellip;', `<div class="letter paper">${status}<p style="margin-top:18px"><a class="btn btn-brass brass" href="/login.html">Log in &rarr;</a></p></div>`) + foot;
+  '<p class="form-note"><a href="/forgot.html">Forgot password?</a> &middot; New here? <a href="/signup.html">Start a free trial</a></p>', 'Log in &rarr;')) + foot;
+pages.verify = head('Confirm email — thesunny.in', 'Confirm your thesunny.in email.', 'verify', '<meta name="robots" content="noindex">\n') + acct('Confirm email', 'Confirm your email', form('otp-form',
+  fld('f-email', 'Email', 'name="email" type="email" required maxlength="120" autocomplete="email"') +
+  fld('f-code', '6-digit code', 'name="code" class="otp-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"') +
+  '<p class="form-note otp-note">Check your inbox for the code (valid 10 minutes). <button type="button" class="btn btn-ghost otp-resend" id="otp-resend" disabled>Resend code</button></p>', 'Confirm &rarr;') +
+  `<div class="glass panel form" id="verify-link" hidden><p id="link-status" class="letter-status" role="status" aria-live="polite" hidden></p><a class="btn btn-primary" href="/login.html">Log in &rarr;</a></div>`) + foot;
 pages.forgot = head('Forgot password — thesunny.in', 'Reset your thesunny.in password.', 'forgot', '<meta name="robots" content="noindex">\n') + acct('Password', 'Forgot your password?', form('forgot-form', fld('f-email', 'Your account email', 'name="email" type="email" required maxlength="120" autocomplete="email"'), 'Send reset link &rarr;')) + foot;
 pages.reset = head('New password — thesunny.in', 'Set a new thesunny.in password.', 'reset', '<meta name="robots" content="noindex">\n') + acct('Password', 'Choose a new password', form('reset-form', fld('f-pass', 'New password (8+ characters)', 'name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"'), 'Save password &rarr;')) + foot;
-pages.desk = head('My desk — thesunny.in', 'Your thesunny.in trial, plan and project demos.', 'desk', '<meta name="robots" content="noindex">\n') + acct('My Desk', 'Hello<span id="desk-name"></span>', `
+pages.desk = head('My desk — thesunny.in', 'Your thesunny.in trial, plan and project demos.', 'desk', '<meta name="robots" content="noindex">\n') + acct('My Dashboard', 'Hello<span id="desk-name"></span>', `
  ${status}
- <div class="desk-grid">
-  <div class="gauge leather"><div class="dial"><span class="needle" id="desk-needle"></span><span class="hub"></span><span class="val" id="desk-days">&hellip;</span></div><h3 class="embossed" id="desk-state">Loading&hellip;</h3><p id="desk-ends"></p></div>
-  <div class="leather"><span class="eyebrow">Your projects</span><div id="desk-projects" class="desk-projects"></div>
-   <p style="margin-top:22px"><a class="btn btn-leather" href="/plans.html" id="desk-plans">Plans</a> <button class="btn btn-leather" type="button" id="desk-logout">Log out</button></p></div>
- </div>`) + foot;
-pages.plans = head('Plans — thesunny.in | after your free trial', 'Plans to keep using Sunny Kumar\'s project demos after the 90-day free trial.', 'plans') + acct('Plans', 'Keep your desk open after the trial', `
- <p id="plans-note" style="text-align:center;margin:-10px 0 30px">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
- <div class="gauges plans" id="plans-list"></div>
- <p id="acct-status" class="letter-status" role="status" aria-live="polite" hidden style="text-align:center"></p>`) + foot;
+ <nav class="desk-nav" aria-label="Dashboard sections"><a href="#software">Software</a><a href="#recent">Recent</a><a href="#notifications">Notifications</a><a href="#tickets">Support</a><a href="#profile">Profile</a><a href="#sessions">Sessions</a><a href="#help">Help</a></nav>
+ <section id="welcome" class="desk-sec"><div class="glass panel"><span class="eyebrow">Your access</span>
+  <div class="stat desk-stat"><b id="desk-days">&hellip;</b><h3 id="desk-state">Loading&hellip;</h3></div>
+  <div class="meter" aria-hidden="true"><i id="desk-needle"></i></div>
+  <p id="desk-ends" class="form-note"></p>
+  <div class="btn-row"><a class="btn btn-ghost" href="/plans.html" id="desk-plans">Plans</a><button class="btn btn-ghost" type="button" id="desk-logout">Log out</button></div></div></section>
+ <section id="software" class="desk-sec"><h2 class="desk-h">Your software</h2><div id="desk-projects" class="desk-cards"></div></section>
+ <section id="recent" class="desk-sec"><h2 class="desk-h">Recently opened</h2><div class="glass panel" id="desk-recent"></div></section>
+ <section id="notifications" class="desk-sec"><h2 class="desk-h"><button class="btn btn-ghost desk-bell" type="button" id="desk-bell" aria-label="Notifications">&#128276; <span class="desk-badge" id="desk-badge" hidden>0</span></button> Notifications</h2>
+  <div class="glass panel"><div id="desk-notes"></div><div class="btn-row"><button class="btn btn-ghost" type="button" id="desk-notes-read">Mark all read</button></div></div></section>
+ <section id="tickets" class="desk-sec"><h2 class="desk-h">Support tickets</h2>
+  <div class="glass panel"><div id="desk-ticket-list"></div><div id="desk-thread" hidden></div>
+   <div class="btn-row"><button class="btn btn-ghost" type="button" id="desk-ticket-open">New ticket</button></div>
+   <form class="form" id="ticket-form" novalidate hidden>
+    ${fld('t-subject', 'Subject', 'name="subject" required maxlength="120"')}
+    <label for="t-project">Project<select id="t-project" name="project"></select></label>
+    <label for="t-body">Message<textarea id="t-body" name="body" rows="4" required maxlength="4000"></textarea></label>
+    <button class="btn btn-primary" type="submit">Send ticket &rarr;</button></form></div></section>
+ <section id="profile" class="desk-sec"><h2 class="desk-h">Profile</h2><div class="split">
+  <form class="glass panel form" id="profile-form" novalidate>
+   ${fld('p-name', 'Name', 'name="name" required minlength="2" maxlength="80" autocomplete="name"')}
+   ${fld('p-mobile', 'Mobile number', 'name="mobile" type="tel" required maxlength="20" autocomplete="tel"')}
+   ${fld('p-email', 'Email (cannot be changed)', 'name="email" type="email" readonly')}
+   <button class="btn btn-primary" type="submit">Save profile</button></form>
+  <form class="glass panel form" id="password-form" novalidate>
+   ${fld('pw-cur', 'Current password', 'name="current" type="password" required autocomplete="current-password"')}
+   ${fld('pw-new', 'New password (8+ characters)', 'name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"')}
+   ${fld('pw-new2', 'Confirm new password', 'name="password2" type="password" required minlength="8" maxlength="200" autocomplete="new-password"')}
+   <button class="btn btn-primary" type="submit">Change password</button></form></div></section>
+ <section id="sessions" class="desk-sec"><h2 class="desk-h">Devices &amp; sign-ins</h2><div class="glass panel">
+  <div id="desk-sessions"></div><div class="btn-row"><button class="btn btn-ghost" type="button" id="desk-end-others">Log out other devices</button></div>
+  <h3>Last 20 logins</h3><div id="desk-logins"></div></div></section>
+ <section id="help" class="desk-sec"><h2 class="desk-h">Help</h2><div class="glass panel" id="desk-help">
+  <p>Email <a href="mailto:info@thesunny.in">info@thesunny.in</a><span id="desk-wa"></span></p>
+  <p><a href="/projects.html">See all projects &rarr;</a></p></div></section>`, false) + foot.replace('<script src="/js/account.js?v=' + V + '" defer></script>', '<script src="/js/account.js?v=' + V + '" defer></script>\n<script src="/js/desk.js?v=' + V + '" defer></script>');
+pages.plans = head('Plans & Pricing — thesunny.in | After Your Free Trial', 'Choose a plan to keep using Sunny Kumar\'s business software demos after the free 90-day trial ends. Simple plans, no surprises.', 'plans') + acct('Plans', 'Keep your desk open after the trial', `
+ <p id="plans-note" class="plans-note">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
+ <div class="grid-3" id="plans-list"></div>
+ <p id="acct-status" class="letter-status" role="status" aria-live="polite" hidden></p>`, false) + foot;
 pages.admin = head('Admin — thesunny.in', 'Owner admin.', 'admin', '<meta name="robots" content="noindex, nofollow">\n') + acct('Admin', 'Owner desk', `
- <form class="letter paper acct-form" id="admin-login" novalidate>
-  <label for="a-user">User</label><input id="a-user" name="user" required autocomplete="username">
-  <label for="a-pass">Password</label><input id="a-pass" name="password" type="password" required autocomplete="current-password">
-  <label for="a-code">6-digit code (Google Authenticator)</label><input id="a-code" name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code">
-  <div class="sign"><span class="handwrite">owner only</span><button class="btn btn-brass brass" type="submit">Open &rarr;</button></div>${status}
+ <form class="glass panel form narrow" id="admin-login" novalidate>
+  ${fld('a-user', 'User', 'name="user" required autocomplete="username"')}
+  ${fld('a-pass', 'Password', 'name="password" type="password" required autocomplete="current-password"')}
+  ${fld('a-code', '6-digit code (Google Authenticator)', 'name="code" inputmode="numeric" maxlength="6" required autocomplete="one-time-code"')}
+  <button class="btn btn-primary" type="submit">Open &rarr;</button>${status}
  </form>
  <div id="admin-app" hidden>
-  <div class="admin-tabs"><button class="key active" data-tab="users">Users</button><button class="key" data-tab="plans">Plans</button><button class="key" data-tab="payments">Payments</button><button class="key" data-tab="settings">Settings</button><button class="key" id="admin-logout">Log out</button></div>
+  <div class="admin-tabs"><button class="btn btn-ghost active" data-tab="users">Users</button><button class="btn btn-ghost" data-tab="plans">Plans</button><button class="btn btn-ghost" data-tab="payments">Payments</button><button class="btn btn-ghost" data-tab="projects">Projects</button><button class="btn btn-ghost" data-tab="tickets">Tickets</button><button class="btn btn-ghost" data-tab="notify">Notify</button><button class="btn btn-ghost" data-tab="reports">Reports</button><button class="btn btn-ghost" data-tab="logins">Logins</button><button class="btn btn-ghost" data-tab="tenants">Tenants</button><button class="btn btn-ghost" data-tab="audit">Audit</button><button class="btn btn-ghost" data-tab="settings">Settings</button><button class="btn btn-ghost" id="admin-logout">Log out</button></div>
+  <p id="admin-who" class="admin-who" hidden></p>
   <p id="admin-msg" class="letter-status" role="status" aria-live="polite" hidden></p>
-  <div class="paper admin-panel" id="admin-panel"></div>
- </div>`) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
-const legal = (h1, intro, body) => `<section class="page-hero"><div class="wrap">${plaque(h1)}<h1 class="gold-foil">${intro}</h1></div></section>
-<section class="section" style="padding-top:20px"><div class="wrap"><article class="legal paper reveal"><p class="updated">Last updated: 20 December 2026 (accounts, plans &amp; online payment added)</p>${body}</article></div></section>`;
+  <div class="glass panel admin-panel" id="admin-panel"></div>
+ </div>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/admin.js?v=' + V + '" defer></script>\n<script src="/js/account.js');
+const legal = (h1, intro, body) => `${pageHero(h1, intro)}
+<section class="section section-tight"><div class="wrap"><article class="glass panel prose legal"><p><small>Last updated: 20 December 2026 (accounts, plans &amp; online payment added)</small></p>${body}</article></div></section>`;
 pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `
  <p>This website, <b>thesunny.in</b>, is run by Sunny Kumar (&ldquo;I&rdquo;, &ldquo;me&rdquo;). I collect as little personal data as possible. This page explains what is collected and why.</p>
  <h2>1. When you write me a letter</h2>
@@ -343,7 +368,7 @@ pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesun
  <li>A login cookie (<code>ts_sess</code>) keeps you signed in for up to 30 days across thesunny.in and its demo addresses (for example bill.thesunny.in).</li>
  <li>You can ask me to delete your account at any time; payment records are kept as long as tax law requires.</li></ul>
  <h2>2. Cookies and browser storage</h2>
- <ul><li><b>Essential:</b> the desk-lamp switch and your cookie choice are saved in your browser (localStorage). They never leave your device.</li>
+ <ul><li><b>Essential:</b> your dark/light theme choice and your cookie choice are saved in your browser (localStorage). They never leave your device.</li>
  <li><b>Analytics (optional):</b> only if you press &ldquo;Accept analytics&rdquo;, Google Analytics 4 (loaded through Google Tag Manager) sets cookies (<code>_ga</code>, <code>_ga_*</code>) to count visits, pages viewed and button clicks. IP addresses are not stored by GA4. You can change your choice any time with <b>Cookie settings</b> in the footer.</li></ul>
  <h2>3. Hosting and security</h2>
  <p>The site and mail run on my own server in Oracle Cloud (Mumbai region, India). All traffic is encrypted with HTTPS. Server logs (IP, page, time) are kept for a short period for security only.</p>
@@ -353,7 +378,7 @@ pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesun
  <p>Under India&rsquo;s Digital Personal Data Protection Act, 2023 (and GDPR where it applies) you may ask to see, correct or delete the data I hold about you, or withdraw consent. Email <a href="mailto:info@thesunny.in">info@thesunny.in</a> and I will reply within 30 days.</p>
  <h2>6. Changes</h2>
  <p>If this policy changes, the new version will be posted here with a new date.</p>`) + foot;
-pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use for thesunny.in: website content, contact form, quotations and limits of liability.', 'terms') + legal('Terms of Use', 'The fine print, in plain words', `
+pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use for thesunny.in: website content, the contact form, free trial demos, quotations and limits of liability.', 'terms') + legal('Terms of Use', 'The fine print, in plain words', `
  <p>By using <b>thesunny.in</b> you agree to these terms. If you do not agree, please do not use the site.</p>
  <h2>1. About this site</h2>
  <p>This is the personal portfolio of Sunny Kumar, an I.T. professional. It describes services and past work. Project descriptions are kept general and client names are not disclosed.</p>
@@ -382,12 +407,36 @@ pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use f
  <h2>9. Contact</h2>
  <p>Questions? Email <a href="mailto:info@thesunny.in">info@thesunny.in</a>. See also the <a href="/privacy.html">Privacy Policy</a>.</p>`) + foot;
 
+// ---------- blog: content/blog/*.md -> site/blog/ ----------
+const attr = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const BLOG_DIR = path.join(__dirname, 'content', 'blog');
+const posts = (fs.existsSync(BLOG_DIR) ? fs.readdirSync(BLOG_DIR).filter(f => f.endsWith('.md')).map(f => md.parse(path.join(BLOG_DIR, f))) : [])
+  .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+const fmtDate = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+pages['blog/index'] = head('Blog — Sunny Kumar | IT, Software & Business Tips', 'Articles by Sunny Kumar on business software, IT infrastructure and getting started with the free 90-day trial.', 'blog/') + `
+${pageHero('Blog', 'Notes from the desk', 'Practical articles on business software and IT.')}
+<section class="section"><div class="wrap">
+ <div class="grid-2">${posts.map(p => `<article class="glass card reveal"><span class="eyebrow">${fmtDate(p.date)}</span><h2><a href="/blog/${p.slug}.html">${attr(p.title)}</a></h2><p>${attr(p.description)}</p><a class="btn btn-ghost" href="/blog/${p.slug}.html">Read more &rarr;</a></article>`).join('')}</div>
+</div></section>` + foot;
+for (const p of posts) pages['blog/' + p.slug] = head(attr(p.title) + ' — Sunny Kumar', attr(p.description), 'blog/' + p.slug) + `
+${pageHero('Blog', attr(p.title), '<time datetime="' + p.date + '">' + fmtDate(p.date) + '</time>')}
+<section class="section"><div class="wrap">
+ <article class="prose">
+${p.html}
+ </article>
+ <p><a class="btn btn-ghost" href="/blog/">&larr; Back to all posts</a></p>
+</div></section>` + foot;
+fs.mkdirSync(path.join(OUT, 'blog'), { recursive: true });
+
 for (const [name, html] of Object.entries(pages)) fs.writeFileSync(path.join(OUT, name + '.html'), html);
-fs.writeFileSync(path.join(OUT, 'img', 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3dd9a"/><stop offset=".5" stop-color="#c9a24a"/><stop offset="1" stop-color="#6f5419"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="12" fill="#1f3d2b"/><rect x="6" y="6" width="52" height="52" rx="9" fill="none" stroke="url(#g)" stroke-width="3" stroke-dasharray="4 3"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="26" fill="url(#g)">SK</text></svg>`);
+fs.writeFileSync(path.join(OUT, 'img', 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E6BFF"/><stop offset="1" stop-color="#7C5CFF"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="#0B1B3F"/><text x="32" y="42" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="26" fill="url(#g)">SK</text></svg>`);
 fs.writeFileSync(path.join(OUT, 'robots.txt'), 'User-agent: *\nAllow: /\nSitemap: https://thesunny.in/sitemap.xml\n');
-const today = new Date().toISOString().slice(0, 10);
-fs.writeFileSync(path.join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...NAV, ['plans'], ...LEGAL].map(([p]) => `<url><loc>${url(p)}</loc><lastmod>${today}</lastmod><priority>${p === 'index' ? '1.0' : LEGAL.some(l => l[0] === p) ? '0.3' : '0.8'}</priority></url>`).join('\n')}\n</urlset>\n`);
-fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Sunny Kumar — I.T. Professional', short_name: 'Sunny Kumar', start_url: '/', display: 'standalone', background_color: '#3a2211', theme_color: '#3a2211',
+// the live pages (api/page.php) wrap their HTML in this shell; sitemap.xml is rendered live too
+const TPL = path.join(__dirname, 'api', 'tpl'); fs.mkdirSync(TPL, { recursive: true });
+fs.writeFileSync(path.join(TPL, 'shell.html'), head('{{TITLE}}', '{{DESC}}', SHELL, '{{HEAD_EXTRA}}\n').replace('<body>', '<body data-page="{{PAGE}}">') + '{{BODY}}' + foot);
+fs.writeFileSync(path.join(TPL, 'sitemap-static.txt'), [...NAV.filter(([p]) => p !== 'desk'), ['plans'], ...LEGAL, ...posts.map(p => ['blog/' + p.slug])].map(([p]) => url(p)).join('\n') + '\n');
+for (const f of ['projects.html', 'sitemap.xml']) fs.rmSync(path.join(OUT, f), { force: true }); // now rendered live by api/page.php
+fs.writeFileSync(path.join(OUT, 'site.webmanifest'), JSON.stringify({ name: 'Sunny Kumar — I.T. Professional', short_name: 'Sunny Kumar', start_url: '/', display: 'standalone', background_color: '#0B1B3F', theme_color: '#0B1B3F',
   icons: [{ src: '/img/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] }, null, 1));
 // favicon.ico = PNG-in-ICO (16, 32, 48)
 { const ims = [16, 32, 48].map(n => [n, fs.readFileSync(path.join(OUT, 'img', 'icon-' + n + '.png'))]);

@@ -23,7 +23,12 @@
   mePromise.then(me => {
     if (!me.ok) return;
     csrf = me.csrf;
-    const key = $('#acct-key'); if (key) { key.textContent = 'My desk'; key.href = '/desk.html'; key.dataset.page = 'desk'; if (page === 'desk') key.classList.add('active'); }
+    const key = $('#acct-key');
+    if (key) {
+      key.textContent = 'LOG OUT'; key.href = '#'; key.removeAttribute('data-page');
+      key.addEventListener('click', async e => { e.preventDefault(); try { await api('/api/logout', {}); } catch (_) { /* fall through to home */ } location.href = '/'; });
+    }
+    if (page === 'desk') document.querySelectorAll('.nav .key[data-page="desk"]').forEach(k => k.classList.add('active'));
     document.querySelectorAll('[data-demo-host]').forEach(a => {
       const p = me.projects.find(x => x.host === a.dataset.demoHost);
       if (p && p.allowed) { a.href = 'https://' + p.host + '/'; a.textContent = 'Open demo →'; }
@@ -37,55 +42,66 @@
   if (capQ) { newCap(); $('#cap-redo').addEventListener('click', newCap); }
 
   // generic form handler
-  const wire = (id, path, extra, done) => {
+  const goVerify = email => { location.href = '/verify.html?email=' + encodeURIComponent(email); };
+  const wire = (id, path, extra, done, pre) => {
     const f = $('#' + id); if (!f) return;
     f.addEventListener('submit', async e => {
       e.preventDefault();
       if (!f.checkValidity()) { const bad = f.querySelector(':invalid'); bad && bad.focus(); say('Please fill in every field correctly.', 'err'); return; }
+      if (pre) { const m = pre(f); if (m) { say(m, 'err'); return; } }
       const btn = f.querySelector('[type=submit]'); btn.disabled = true; say('Working…', 'wait');
       try {
         const j = await api(path, Object.assign(Object.fromEntries(new FormData(f)), extra || {}));
-        if (j.ok) done(j, f); else { say(j.msg || 'Something went wrong.', 'err'); if (j.newcap) newCap(); }
+        if (j.ok) done(j, f); else if (j.otp) goVerify(f.email.value); else { say(j.msg || 'Something went wrong.', 'err'); if (j.newcap) newCap(); }
       } catch (_) { say('Network problem — please try again.', 'err'); }
       btn.disabled = false;
     });
   };
   wire('signup-form', '/api/signup', null, (j, f) => {
-    say('✉ Almost done! We sent a confirmation link to ' + f.email.value + '. Open it to start your 90-day trial.', 'ok');
-    f.reset(); newCap();
     window.gtag && window.dataLayer && dataLayer.push({ event: 'sign_up' });
-  });
+    goVerify(j.email || f.email.value);
+  }, f => f.password.value !== f.password2.value ? 'Passwords do not match.' : '');
   wire('login-form', '/api/login', null, () => { location.href = safeNext(qs.get('next')); });
   wire('forgot-form', '/api/forgot', null, (j, f) => { say(j.msg, 'ok'); f.reset(); });
   wire('reset-form', '/api/reset', { t: qs.get('t') || '' }, j => { say(j.msg + ' Redirecting…', 'ok'); setTimeout(() => location.href = '/login.html', 1500); });
 
-  // verify page
+  // verify page: old ?t= link flow, or the 6-digit code form
   if (page === 'verify') {
-    api('/api/verify', { t: qs.get('t') || '' }).then(j => {
-      say(j.msg || (j.ok ? 'Email confirmed.' : 'This link is not valid.'), j.ok ? 'ok' : 'err');
-      const h = $('.page-hero h1'); if (h) h.textContent = j.ok ? 'Your free trial has started' : 'This link did not work';
-    });
-  }
-
-  // desk page
-  if (page === 'desk') {
-    mePromise.then(me => {
-      if (!me.ok) { location.href = '/login.html?next=/desk.html'; return; }
-      $('#desk-name').textContent = ', ' + me.name;
-      const st = me.status, label = { trial: 'Free trial', active: 'Plan: ' + (me.plan ? me.plan.name : ''), expired: 'Access ended', blocked: 'Account blocked', unverified: 'Email not confirmed' }[st.state];
-      $('#desk-state').textContent = label;
-      $('#desk-days').textContent = st.days_left + ' d';
-      $('#desk-ends').textContent = st.ends ? (st.days_left ? 'Open until ' : 'Ended on ') + date(st.ends) : '';
-      const total = st.state === 'trial' ? 90 : 365;
-      $('#desk-needle').style.transform = 'rotate(' + (-135 + Math.min(100, st.days_left / total * 100) * 2.7) + 'deg)';
-      $('#desk-projects').innerHTML = me.projects.map(p => p.allowed
-        ? `<a class="key desk-key" href="https://${esc(p.host)}/"><span>${esc(p.title)}</span><small>${esc(p.host)}</small></a>`
-        : `<span class="key desk-key locked" title="Not in your current access"><span>🔒 ${esc(p.title)}</span><small>${esc(p.host)}</small></span>`).join('');
-      if (qs.get('locked')) say('Your access to ' + qs.get('locked') + ' is not active. Choose a plan to continue.', 'err');
-      else if (st.state === 'expired') say('Your access has ended. Choose a plan to open the demos again.', 'err');
-      else if (st.state === 'trial' && st.days_left <= 7) say('Only ' + st.days_left + ' days left in your trial.', 'wait');
-    });
-    $('#desk-logout').addEventListener('click', async () => { await api('/api/logout', {}); location.href = '/'; });
+    if (qs.get('t')) {
+      const otp = $('#otp-form'); if (otp) otp.remove();
+      const box = $('#verify-link'); box.hidden = false; $('#link-status').id = 'acct-status';
+      const h = $('.page-hero h1'); if (h) h.textContent = 'Confirming your email…';
+      api('/api/verify', { t: qs.get('t') || '' }).then(j => {
+        say(j.msg || (j.ok ? 'Email confirmed.' : 'This link is not valid.'), j.ok ? 'ok' : 'err');
+        if (h) h.textContent = j.ok ? 'Your free trial has started' : 'This link did not work';
+      });
+    } else {
+      const lk = $('#verify-link'); if (lk) lk.remove();
+      const f = $('#otp-form'), rb = $('#otp-resend'), em = qs.get('email') || '';
+      if (em) { f.email.value = em; f.email.readOnly = true; }
+      let left = 0, timer = 0;
+      const tick = () => {
+        rb.disabled = left > 0;
+        rb.textContent = left > 0 ? 'Resend code in ' + left + 's' : 'Resend code';
+        if (left > 0) { left -= 1; timer = setTimeout(tick, 1000); }
+      };
+      const cool = n => { clearTimeout(timer); left = n; tick(); };
+      cool(60);
+      rb.addEventListener('click', async () => {
+        if (!f.email.checkValidity() || !f.email.value) { f.email.focus(); say('Please enter your email first.', 'err'); return; }
+        rb.disabled = true;
+        try {
+          const j = await api('/api/otp/resend', { email: f.email.value });
+          if (j.ok) { say(j.msg || 'We sent you a new code.', 'ok'); cool(60); }
+          else { say(j.msg || 'Could not send a new code.', 'err'); cool(Math.max(0, parseInt(j.wait, 10) || 0)); }
+        } catch (_) { say('Network problem — please try again.', 'err'); cool(0); }
+      });
+      wire('otp-form', '/api/otp/verify', null, j => {
+        if (j.csrf) csrf = j.csrf;
+        say((j.msg || 'Email confirmed.') + ' Opening your dashboard…', 'ok');
+        setTimeout(() => { location.href = '/desk.html'; }, 600);
+      });
+    }
   }
 
   // plans page
@@ -104,7 +120,7 @@
         await loadCheckout();
         new window.Razorpay({
           key: o.key_id, order_id: o.order_id, amount: o.amount, currency: o.currency, name: 'thesunny.in', description: o.plan + ' plan',
-          prefill: { name: o.name, email: o.email }, theme: { color: '#3a2211' },
+          prefill: { name: o.name, email: o.email }, theme: { color: '#1E6BFF' },
           handler: async r => {
             say('Confirming payment…', 'ok');
             const v = await api('/api/pay/verify', r);
@@ -120,12 +136,12 @@
       const list = j.plans || [];
       const note = $('#plans-note');
       if (note && j.online) note.innerHTML = 'Every new account gets <b>90 days free</b>. After that, pick a plan and pay securely online (UPI, cards, net banking via Razorpay). Prefer bank transfer? <a href="/contact.html?topic=plan">Write to me</a>.';
-      $('#plans-list').innerHTML = list.map((p, i) => `<div class="leather reveal in"><span class="eyebrow">${esc(p.days)} days</span>
-        <h3 class="embossed" style="font-size:1.6rem;margin:8px 0">${esc(p.name)}</h3>
+      $('#plans-list').innerHTML = list.map((p, i) => `<div class="card-3d plan"><span class="eyebrow">${esc(p.days)} days</span>
+        <h3>${esc(p.name)}</h3>
         <p class="plan-price">₹${esc(p.price_rupees.toLocaleString('en-IN'))}</p>
-        <ul class="plan-list">${p.projects.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-        ${j.online ? `<button type="button" class="btn btn-brass brass" data-pay="${i}">Pay ₹${esc(p.price_rupees.toLocaleString('en-IN'))} →</button>`
-                   : `<a class="btn btn-brass brass" href="${contactLink(p)}">Choose ${esc(p.name)} →</a>`}</div>`).join('') || '<p>No plans right now.</p>';
+        <ul class="check">${p.projects.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+        ${j.online ? `<button type="button" class="btn btn-primary" data-pay="${i}">Pay ₹${esc(p.price_rupees.toLocaleString('en-IN'))} →</button>`
+                   : `<a class="btn btn-primary" href="${contactLink(p)}">Choose ${esc(p.name)} →</a>`}</div>`).join('') || '<p>No plans right now.</p>';
       document.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => pay(list[+b.dataset.pay], b)));
     });
   }

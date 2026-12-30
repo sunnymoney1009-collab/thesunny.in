@@ -8,6 +8,12 @@ function mail_enc(string $s): string { return '=?UTF-8?B?' . base64_encode($s) .
 
 function mail_send(string $to, string $subject, string $textBody, ?string $replyTo = null, string $fromName = 'thesunny.in', string $from = MAIL_FROM): bool {
   if (isset($GLOBALS['TS_MAIL_FAKE']) && is_array($GLOBALS['TS_MAIL_FAKE'])) { $GLOBALS['TS_MAIL_FAKE'][] = [$to, $subject, $textBody, $replyTo]; return true; }
+  $fakeDir = getenv('TS_MAIL_FAKE_DIR'); // local dev / E2E only, never set on a server
+  if (is_string($fakeDir) && $fakeDir !== '' && is_dir($fakeDir)) {
+    static $seq = 0; $seq++;
+    $name = sprintf('%s/%s-%04d-%s.txt', rtrim($fakeDir, '/\\'), date('Ymd-His'), $seq, bin2hex(random_bytes(3)));
+    return file_put_contents($name, "To: $to\nSubject: $subject\nReply-To: " . ($replyTo ?? '') . "\n\n$textBody\n") !== false;
+  }
   $to = preg_replace('/[\r\n<>]/', '', $to);
   $body = str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $textBody));
   $body = preg_replace('/^\./m', '..', $body); // SMTP dot-stuffing

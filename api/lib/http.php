@@ -34,3 +34,15 @@ function header_out(string $name, string $value): void {
   if (!empty($GLOBALS['TS_TEST'])) { $GLOBALS['TS_HEADERS_OUT'][$name] = $value; return; }
   header("$name: $value");
 }
+
+final class TextOut extends Exception {
+  public function __construct(public string $text, public string $type, public array $headers = []) { parent::__construct($text); }
+}
+// Plain-text response (CSV export). In tests it throws TextOut carrying body, type and headers.
+function text_out(string $body, string $type, array $headers = []): never {
+  if (!empty($GLOBALS['TS_TEST'])) throw new TextOut($body, $type, $headers);
+  header("Content-Type: $type");
+  foreach ($headers as $k => $v) header("$k: $v");
+  echo $body;
+  exit;
+}
