@@ -199,3 +199,14 @@ Restore the previous code (same order as deploy). The new tables are simply igno
 1. A test member sees only their own workspace; the isolation script is all PASS.
 2. Admin Marketing list shows counts only; the content view asks for a reason and the member then sees the "Admin viewed your workspace" line.
 3. A member deletes a throwaway workspace: it disappears from the list and `data/mkt-trash/w<N>/` holds the copy.
+
+### Test on the server's PHP version too
+The server image (`thesunny-php:3`, also the base of `thesunny-mkt:1`) runs PHP 8.3. A local PHP of another version can hide bugs: on PHP 8.3, `PDO::inTransaction()` does not see a transaction begun with `exec('BEGIN IMMEDIATE')` (PHP 8.4+ does), which broke every member credit hold on the first live run while the local suite was green. Before each deploy, also run the PHP suite in a throwaway container from the server image (no network, nothing live touched):
+```sh
+# copy api/ worker/ tests/ deploy/ site/fonts/ to /tmp/x on the server, then
+docker run --rm --network none -v /tmp/x:/w -w /w thesunny-php:3 php -d memory_limit=1G tests/run.php
+```
+Other lessons from the M6 deploy:
+- `thesunny-mkt` is a long-running PHP process: after any `api/lib` or `worker/` sync, rebuild and restart it (`docker compose build mkt && docker restart thesunny-mkt`), or it keeps running the old code.
+- The `mkt_workspaces` table is created by the web app's migration on its first request. Until one request has hit `/api/`, the worker logs "workspace list unavailable, serving the owner only" (harmless, owner-only).
+- The server has no `sqlite3` binary: run checks and backups through PHP in the container, e.g. `docker exec -u 82 thesunny-php php -r '...'` with `VACUUM INTO` for a consistent copy.

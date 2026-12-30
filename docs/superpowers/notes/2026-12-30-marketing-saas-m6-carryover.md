@@ -106,3 +106,11 @@ Follow "M6 and launch" in `deploy/mkt/README.md`:
 8. the owner flow check.
 
 The Meta and Google dashboard URLs from M5 are still needed.
+
+## Live deploy and launch (2026-12-30)
+- Deployed M1–M6 together after merging `master` into `marketing-saas` (live had the Phase 2 agent plus later `master` work; nothing on the server was missing from the merged tree). Steps as in `deploy/mkt/README.md` "M6 and launch": backups, Phase 2 checks (clean), sync + worker rebuild, `nginx.conf` copy + web recreate, Mailcow `thesunny.conf` (52m My Data upload, per-workspace `/mkt-media` rule), `data/mkt-trash` (82:82, 0750, not web-served), cron once by hand and the daily line now `docker exec -u 82`.
+- Bug found by the live run and fixed (commit "Fix nested credit transactions on PHP 8.3"): `mkt_credit_tx` used `PDO::inTransaction()` to join an open transaction; on PHP 8.3 that is false for `exec('BEGIN IMMEDIATE')`, so every member credit hold failed with "cannot start a transaction within a transaction". `db_begin_immediate()` / `db_rollback_quiet()` in `api/lib/db.php` now work on any PHP version; the act and publish rollbacks no longer use `inTransaction()`. The PHP suite was also run on the server image (all pass).
+- Live checks: two test members, isolation script all PASS with no SKIP; member self-delete moves the workspace into `mkt-trash`; one member campaign ran end to end (brief, image, approval mail). The owner checked the admin Marketing tab. Both test members and their data were then removed.
+- Measured cost of one campaign with one image post: 154 credits (67 text + 87 image), real cost about ₹7.57.
+- Owner decisions at launch: trial plan 500 credits every 30 days; new plan "Marketing" ₹500 / 30 days with 5,000 credits (limits chosen by the builder: 1 brand, 2 websites, 3 social accounts, 10 videos a month, 2 GB storage, 1 YouTube upload a day, monthly report on); online payment to be turned on. The project row is published.
+- Still with the owner: Razorpay keys + online pay switch in admin Settings (until then members see the contact text instead of Buy), Meta and Google dashboard URLs, the owner mail-flow test, and the review flags once Meta and Google approve.
