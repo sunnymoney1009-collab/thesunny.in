@@ -30,7 +30,7 @@ function test_open_url_base_env_override() {
 }
 function test_open_refuses_revoked_and_unknown_slug() {
   [$u] = sso_login(); sub_revoke((int)$u['id'], 'gst-bill');
-  assert_eq(false, sso_open($u, 'gst-bill', '')['ok']); assert_eq(false, sso_open($u, 'tally-web', '')['ok']);
+  assert_eq(false, sso_open($u, 'gst-bill', '')['ok']); assert_eq(false, sso_open($u, 'pc-remote', '')['ok']);
   assert_eq(0, (int)db()->query('SELECT COUNT(*) FROM sso_grants')->fetchColumn());
 }
 function test_open_expired_is_allowed() {
@@ -49,7 +49,7 @@ function test_project_activate_creates_tenant() {
   setting_set('trial_mode', 'project'); $u = mkuser();
   assert_eq(0, (int)db()->query('SELECT COUNT(*) FROM tenants')->fetchColumn());
   project_activate($u, 'gst-bill'); assert_eq(1, (int)db()->query("SELECT COUNT(*) FROM tenants WHERE project_slug = 'gst-bill'")->fetchColumn());
-  project_activate($u, 'tally-web'); assert_eq(1, (int)db()->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 'no tenant for non-SSO app');
+  project_activate($u, 'pc-remote'); assert_eq(1, (int)db()->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 'no tenant for non-SSO app');
 }
 function test_open_writes_audit() {
   [$u] = sso_login(); sso_open($u, 'gst-bill', '');
@@ -214,7 +214,7 @@ function test_me_lists_app_host_and_tenant_status() {
   assert_eq(0, (int)db()->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 'me() must not create tenant rows');
   tenant_ensure((int)$u['id'], 'gst-bill'); assert_eq('pending', $row()['tenant_status']);
   db()->exec("UPDATE tenants SET status = 'ready'"); assert_eq('ready', $row()['tenant_status']);
-  $t = array_values(array_filter(call('me')['projects'], fn($p) => $p['slug'] === 'tally-web'))[0];
+  $t = array_values(array_filter(call('me')['projects'], fn($p) => $p['slug'] === 'pc-remote'))[0];
   assert_eq(false, $t['sso']); assert_eq(null, $t['tenant_status']);
 }
 

@@ -18,7 +18,7 @@ function test_me_expired_projects_locked() {
 function test_catalogue_has_no_excluded_projects() {
   $c = call('catalogue'); $all = json_encode($c);
   assert_true(!preg_match('/MarketLens|PDF|Samanvay/i', $all), 'excluded shown');
-  assert_eq(['gst-bill', 'tally-web', 'hrms', 'endosmart-erp', 'tview', 'remote-portal', 'tally-backup', 'mail-migration'], array_column($c['projects'], 'slug'));
+  assert_eq(['gst-bill', 'pc-remote', 'hrms', 'endosmart-erp', 'tview', 'remote-portal', 'tally-backup', 'mail-migration'], array_column($c['projects'], 'slug'));
 }
 function test_plans_public_rupees() {
   db()->exec("UPDATE plans SET active = 0 WHERE name = 'Yearly'");

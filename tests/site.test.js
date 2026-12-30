@@ -58,7 +58,7 @@ test('theme.js exposes tsTheme and ignores old lamp key', () => {
 test('no old decoration classes in any page', () => { for (const f of ALL_PAGES) assert.doesNotMatch(read(f), /class="[^"]*\b(brass|leather|screw|plaque|folder|gauge|keycap|envelope-cta|wax|gold-foil|engraved)\b/, f); });
 test('exactly one h1 per page', () => { for (const f of ALL_PAGES.filter(f => !f.startsWith('google'))) assert.equal((read(f).match(/<h1\b/g) || []).length, 1, f); });
 test('content kept', () => {
-  const s = read('services.html'); for (const t of ['Servers &amp; IT Infrastructure','Business Email Hosting','Cloud &amp; Hosting','Web &amp; App Development','Tally &amp; ERP Integration','Backup, Security &amp; VPN']) assert.ok(s.includes(t), t);
+  const s = read('services.html'); for (const t of ['Servers &amp; IT Infrastructure','Business Email Hosting','Cloud &amp; Hosting','Web, App &amp; AI Development','Tally, ERP &amp; CRM','Backup, Security &amp; VPN']) assert.ok(s.includes(t), t);
 });
 test('home hero has name, designation, cta', () => { const h = read('index.html'); assert.match(h, /<h1[^>]*>[\s\S]*Sunny Kumar/); assert.ok(h.includes('Infrastructure &amp; Full-Stack Developer')); });
 test('cookie banner uses new buttons', () => {
@@ -90,7 +90,7 @@ test('home has the first-day desk pieces', () => { const h = read('index.html');
 test('projects page and sitemap are live (PHP), not static files', () => { assert.ok(!fs.existsSync(path.join(ROOT, 'site', 'projects.html'))); assert.ok(!fs.existsSync(path.join(ROOT, 'site', 'sitemap.xml'))); });
 test('page shell has every placeholder', () => { const s = fs.readFileSync(path.join(ROOT, 'api', 'tpl', 'shell.html'), 'utf8'); for (const k of ['TITLE', 'DESC', 'CANONICAL', 'URL', 'PAGE', 'HEAD_EXTRA', 'BODY']) assert.ok(s.includes('{{' + k + '}}'), k); });
 test('static sitemap list has blog and projects, no desk', () => { const s = fs.readFileSync(path.join(ROOT, 'api', 'tpl', 'sitemap-static.txt'), 'utf8'); for (const u of ['https://thesunny.in/', 'https://thesunny.in/blog/', 'https://thesunny.in/blog/welcome.html', 'https://thesunny.in/projects.html']) assert.ok(s.split('\n').includes(u), u); assert.ok(!s.includes('desk.html') && !s.includes('admin.html')); });
-test('home software cards link to /p/<slug>', () => { const h = read('index.html'); for (const s of ['gst-bill', 'tally-web', 'hrms', 'endosmart-erp', 'tview']) assert.ok(h.includes(`href="/p/${s}"`), s); });
+test('home software cards link to /p/<slug>', () => { const h = read('index.html'); for (const s of ['gst-bill', 'pc-remote', 'hrms', 'endosmart-erp', 'tview']) assert.ok(h.includes(`href="/p/${s}"`), s); });
 test('admin page has projects tab', () => {
   assert.ok(read('admin.html').includes('data-tab="projects"'));
   const js = read('js/admin.js');
@@ -106,8 +106,8 @@ test('verify page has otp form and resend button', () => {
   const h = read('verify.html');
   assert.ok(h.includes('id="otp-form"') && h.includes('id="otp-resend"') && h.includes('pattern="[0-9]{6}"') && h.includes('autocomplete="one-time-code"'));
 });
-test('every page references ?v=21', () => {
-  for (const f of ALL_PAGES.filter(x => !/^google/.test(x))) { const h = read(f); assert.ok(h.includes('?v=21'), f); assert.doesNotMatch(h, /\?v=20/, f); }
+test('every page references ?v=22', () => {
+  for (const f of ALL_PAGES.filter(x => !/^google/.test(x))) { const h = read(f); assert.ok(h.includes('?v=22'), f); assert.doesNotMatch(h, /\?v=21/, f); }
 });
 test('main.js whatsapp button uses DOM methods only', () => {
   const js = read('js/main.js');
@@ -196,7 +196,7 @@ test('interpolation checker rejects unsafe and accepts safe snippets', () => {
 test('desk page has all sections and loads desk.js after account.js', () => {
   const h = read('desk.html');
   for (const id of ['welcome', 'software', 'recent', 'notifications', 'tickets', 'profile', 'sessions', 'help']) assert.ok(h.includes('id="' + id + '"'), id);
-  assert.ok(h.includes('/js/desk.js?v=21'));
+  assert.ok(h.includes('/js/desk.js?v=22'));
   assert.ok(h.indexOf('/js/account.js') < h.indexOf('/js/desk.js'));
   assert.ok(!read('index.html').includes('desk.js'));
 });
@@ -291,7 +291,7 @@ test('marketing-agent page is noindex and loads mkt.js', () => {
 });
 
 test('marketing-agent page loads mkt.js v21.5 with connections, My Data and posting status', () => {
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.11"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=22.11"/);
   const js = read('js/mkt.js');
   for (const s of ['oauth/meta/start', 'oauth/google/start', 'mydata-upload', 'pub-retry', 'pub-cancel', 'Check this', 'My Data', 'Posted this month', 'Copy caption'])
     assert.ok(js.includes(s), s);
@@ -313,8 +313,8 @@ test('member marketing dashboard page', () => {
   const h = read('marketing-agent/dashboard/index.html');
   assert.match(h, /<meta name="robots" content="noindex, nofollow">/);
   assert.match(h, /data-mode="member"/);
-  assert.match(h, /\/js\/mkt\.js\?v=21.11"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.11"/);
+  assert.match(h, /\/js\/mkt\.js\?v=22.11"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=22.11"/);
   const js = read('js/mkt.js');
   for (const s of ["'/api/mkt/my/'", "'onboard'", "'workspaces'", 'Not verified yet', 'Software & IT']) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
@@ -325,8 +325,8 @@ test('member dashboard M2 tabs', () => {
   const js = read('js/mkt.js');
   for (const s of ["'brand'", "'websites'", "'website-verify'", "'kb-refresh'", "'mydata-upload'", 'thesunny-verify', '.docx', "type: 'color'", "'mydata-file'"]) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
-  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21.11"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.11"/);
+  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=22.11"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=22.11"/);
 });
 
 test('admin credit note field says it is shown only to admins', () => {
@@ -334,8 +334,8 @@ test('admin credit note field says it is shown only to admins', () => {
   assert.match(js, /<label>Note \(shown only to admins\) <input name="note"/);
 });
 
-test('act page loads mkt-act.js v21.1', () => {
-  assert.match(read('marketing-agent/act.html'), /\/js\/mkt-act\.js\?v=21\.1"/);
+test('act page loads mkt-act.js v22.1', () => {
+  assert.match(read('marketing-agent/act.html'), /\/js\/mkt-act\.js\?v=22.1"/);
 });
 
 test('privacy has Limited Use sentence and data-deletion link; data-deletion page built', () => {
@@ -359,10 +359,24 @@ test('legal pages keep their own Last updated line', () => {
   assert.ok(read('data-deletion.html').includes('Last updated: 30 December 2026</small>'), 'data-deletion has no note');
 });
 
-test('admin page has a Marketing tab between Reports and Logins and loads admin.js v21.2', () => {
+test('admin page has a Marketing tab between Reports and Logins and loads admin.js v22.2', () => {
   const h = read('admin.html');
   assert.match(h, /data-tab="reports">Reports<\/button><button class="btn btn-ghost" data-tab="marketing">Marketing<\/button><button class="btn btn-ghost" data-tab="logins"/);
-  assert.match(h, /\/js\/admin\.js\?v=21\.2"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.11"/);
-  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21\.11"/);
+  assert.match(h, /\/js\/admin\.js\?v=22.2"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=22.11"/);
+  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=22.11"/);
+});
+
+test('services: the ten offered services sit in the card they belong to', () => {
+  const s = read('services.html');
+  const cardOf = t => { const i = s.indexOf('<h3>' + t + '</h3>'); assert.ok(i > 0, 'card ' + t); return s.slice(i, s.indexOf('</article>', i)); };
+  const want = {
+    'Servers &amp; IT Infrastructure': ['In-house server hosting'],
+    'Business Email Hosting': ['Private email hosting'],
+    'Cloud &amp; Hosting': ['Cloud &amp; IT infrastructure management'],
+    'Web, App &amp; AI Development': ['AI agent development &amp; integration', 'AI tools &amp; business process automation', 'Web &amp; application portal development'],
+    'Tally, ERP &amp; CRM': ['ERP &amp; CRM management', 'Workflow automation &amp; optimization'],
+    'Backup, Security &amp; VPN': ['Firewall solutions &amp; development', 'Endpoint security solutions &amp; management'],
+  };
+  for (const [card, items] of Object.entries(want)) for (const it of items) assert.ok(cardOf(card).includes('<li>' + it + '</li>'), card + ' has ' + it);
 });

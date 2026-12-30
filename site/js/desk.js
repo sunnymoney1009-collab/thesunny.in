@@ -19,7 +19,7 @@
     const r = await fetch(path, opt);
     const j = await r.json().catch(() => ({ ok: false, msg: 'Unexpected reply from server.' }));
     j._status = r.status;
-    if (r.status === 401) { location.href = '/login.html?next=/desk.html'; }
+    if (r.status === 401) { location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search); }
     return j;
   };
   const say = (txt, kind) => { const s = $('#acct-status'); if (!s) return; s.hidden = false; s.textContent = txt; s.className = 'letter-status ' + kind; };
@@ -198,13 +198,26 @@
 
   const start = async () => {
     me = await api('/api/me');
-    if (!me.ok) { location.href = '/login.html?next=/desk.html'; return; }
+    if (!me.ok) { location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.search); return; }
     csrf = me.csrf;
     renderWelcome(); renderSoftware(); setBadge(me.unread);
     $('#profile-form').name.value = me.name || '';
     $('#profile-form').mobile.value = me.mobile || '';
     $('#profile-form').email.value = me.email || '';
     wireForms();
+    // ?go=<slug> (the Apps switcher in every app): open that software in one click, as its "Open my app" button would
+    const go = new URLSearchParams(location.search).get('go');
+    const gp = go && (me.projects || []).find(p => p.slug === go);
+    if (gp) {
+      history.replaceState(null, '', '/desk.html');
+      if (gp.sso && ['trial', 'active', 'expired'].includes(accState(gp))) {
+        say('Opening ' + gp.title + '…', 'wait');
+        const j = await api('/api/open', { slug: go, next: '' });
+        if (j.ok && j.url) { location.href = j.url; return; }
+        say(j.msg || 'Could not open the app. Please try again.', 'err');
+      } else if (!gp.sso && gp.host && ['trial', 'active'].includes(accState(gp))) { location.href = 'https://' + gp.host + '/'; return; }
+      else say(gp.title + ' is not active on your account yet. Start it below or choose a plan.', 'err');
+    }
     api('/api/site').then(s => {
       const d = s && s.ok ? String(s.whatsapp || '').replace(/\D/g, '') : '';
       if (d) $('#desk-wa').innerHTML = ` · <a href="https://wa.me/${esc(d)}">WhatsApp</a>`;

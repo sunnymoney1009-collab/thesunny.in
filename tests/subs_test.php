@@ -29,8 +29,8 @@ function test_activate_twice_refused_after_expiry() {
 }
 function test_activate_case_project_refused() {
   setting_set('trial_mode', 'project'); $u = mkuser();
-  assert_eq(false, project_activate($u, 'remote-portal')['ok']); assert_eq(false, project_activate($u, 'nope')['ok']);
-  assert_eq('locked', project_access($u, 'remote-portal')['state']);
+  assert_eq(false, project_activate($u, 'tally-backup')['ok']); assert_eq(false, project_activate($u, 'nope')['ok']);
+  assert_eq('locked', project_access($u, 'tally-backup')['state']);
   db()->exec("UPDATE projects SET trial_eligible = 0 WHERE slug = 'tview'"); assert_eq(false, project_activate($u, 'tview')['ok']);
   assert_true(!project_access($u, 'tview')['can_activate']);
 }

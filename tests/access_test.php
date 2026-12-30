@@ -13,12 +13,13 @@ function mkplan(array $slugs, int $active = 1): int {
 function test_host_slug_map() {
   assert_eq('gst-bill', host_slug('bill.thesunny.in')); assert_eq('tview', host_slug('TVIEW.thesunny.in'));
   assert_eq('endosmart-erp', host_slug('erp.thesunny.in:443'));
+  assert_eq(null, host_slug('remote.thesunny.in'), 'MeshCentral has its own login, no membership gate'); assert_eq(null, host_slug('tally.thesunny.in'));
   assert_eq(null, host_slug('evil.com')); assert_eq(null, host_slug('mail.thesunny.in')); assert_eq(null, host_slug('bill.thesunny.in.evil.com'));
 }
 function test_trial_user_allowed_all_demos() {
-  $u = mkuser(); foreach (['gst-bill', 'tally-web', 'hrms', 'endosmart-erp', 'tview'] as $s) assert_true(allowed($u, $s), "denied $s");
+  $u = mkuser(); foreach (['gst-bill', 'pc-remote', 'hrms', 'endosmart-erp', 'tview'] as $s) assert_true(allowed($u, $s), "denied $s");
 }
-function test_case_slug_never_allowed() { $u = mkuser(); assert_true(!allowed($u, 'remote-portal')); assert_true(!allowed($u, 'nope')); }
+function test_case_slug_never_allowed() { $u = mkuser(); assert_true(!allowed($u, 'tally-backup')); assert_true(!allowed($u, 'tally-web')); assert_true(!allowed($u, 'nope')); }
 function test_expired_trial_refused() { $u = mkuser(['trial_ends' => now() - 1]); assert_true(!allowed($u, 'gst-bill')); assert_eq('expired', user_status($u)['state']); }
 function test_unverified_refused() { $u = mkuser(['verified_at' => null, 'trial_ends' => null]); assert_true(!allowed($u, 'gst-bill')); assert_eq('unverified', user_status($u)['state']); }
 function test_paid_plan_allows_listed_slug_only() {

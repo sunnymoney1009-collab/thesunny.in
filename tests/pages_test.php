@@ -1,6 +1,6 @@
 <?php
 function test_catalogue_lists_published_projects_by_kind() { $h = page_catalogue(); assert_true(str_contains($h, 'id="explore"')); assert_true(str_contains($h, 'Explore My Software')); assert_eq(5, substr_count($h, 'class="badge badge-trial">FREE 90 DAYS<')); assert_true(str_contains($h, 'href="/p/gst-bill"')); assert_true(str_contains($h, 'href="https://bill.thesunny.in/"')); }
-function test_catalogue_case_cards_read_case_study() { assert_true(str_contains(page_catalogue(), 'href="/p/remote-portal"')); }
+function test_catalogue_case_cards_read_case_study() { assert_true(str_contains(page_catalogue(), 'href="/p/tally-backup"')); }
 function test_catalogue_soon_card_has_no_button() { project_save(base_in(['slug'=>'inventory','title'=>'Inventory','kind'=>'soon','trial_eligible'=>0,'host'=>''])); $h = page_catalogue(); assert_true(preg_match('~<article[^>]*card-soon[^>]*>(?:(?!</article>).)*Inventory(?:(?!</article>).)*</article>~s', $h, $m) === 1); assert_true(!str_contains($m[0], '<a class="btn')); }
 function test_catalogue_escapes_admin_text() { project_save(base_in(['title'=>'<script>x</script> & "q"'])); $h = page_catalogue(); assert_true(!str_contains($h, '<script>x</script>')); assert_true(str_contains($h, '&lt;script&gt;x&lt;/script&gt; &amp; &quot;q&quot;')); }
 function test_catalogue_has_softwareapplication_ld() { preg_match('~<script type="application/ld\+json">(.*?)</script>~s', page_catalogue(), $m); $j = json_decode($m[1], true); assert_eq(5, count(array_filter($j['@graph'], fn($x) => $x['@type'] === 'SoftwareApplication'))); }
@@ -25,7 +25,7 @@ function test_dispatch_routes() {
 // --- Task 3: details page ---
 function strip_tags_except_layout(string $html): string { preg_match('~<main>(.*)</main>~s', $html, $m); return preg_replace('~<script type="application/ld\+json">.*?</script>~s', '', $m[1] ?? $html); }
 function test_details_sections() { db()->exec("UPDATE projects SET screenshots_json='[{\"file\":\"gst-bill-0123456789abcdef.webp\",\"w\":800,\"h\":450}]' WHERE slug='gst-bill'"); $h = page_project('gst-bill'); foreach (['<h1','Features','Benefits','Screenshots','Technology','Frequently asked questions','href="/signup.html"','href="/login.html"','href="https://bill.thesunny.in/"'] as $s) assert_true(str_contains($h, $s), $s); assert_eq(1, substr_count($h, '<h1')); }
-function test_details_case_project_has_no_trial_button() { $h = page_project('remote-portal'); assert_true(!str_contains($h, 'href="/signup.html"')); assert_true(str_contains($h, 'How it was built')); }
+function test_details_case_project_has_no_trial_button() { $h = page_project('tally-backup'); assert_true(!str_contains($h, 'href="/signup.html"')); assert_true(str_contains($h, 'How it was built')); }
 function test_details_video_embed_only_youtube_nocookie() { project_save(base_in(['video_url'=>'https://youtu.be/dQw4w9WgXcQ'])); $h = page_project('gst-bill'); assert_true(str_contains($h, 'src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"')); assert_true(!str_contains($h, 'youtu.be')); }
 function test_details_escapes_every_field() { project_save(base_in(['title'=>'<b>T</b>','blurb'=>'"><img src=x onerror=1>','features'=>'<i>f</i>','faq'=>'<q> :: <a>'])); $h = page_project('gst-bill'); assert_true(!preg_match('~<(b|i|q|img)\b~', strip_tags_except_layout($h))); }
 function test_unknown_slug_404() { assert_eq(null, page_project('nope')); assert_eq(null, page_project('../etc')); [$code, $html] = dispatch_page('GET', '/p/nope'); assert_eq(404, $code); assert_true(str_contains($html, '<h1')); }
@@ -59,12 +59,12 @@ function test_details_escapes_all_text_fields() {
 }
 function test_open_app_link_desk_only_for_sso_projects() {
   db()->exec("UPDATE projects SET app_host = 'gst.thesunny.in' WHERE slug = 'gst-bill'");
-  db()->exec("UPDATE projects SET app_host = 'app.tally.example' WHERE slug = 'tally-web'");
+  db()->exec("UPDATE projects SET app_host = 'app.remote.example' WHERE slug = 'pc-remote'");
   $c = page_catalogue();
   assert_true(str_contains($c, 'href="/desk.html">Open app</a>'), 'gst-bill card opens through the desk');
-  assert_true(str_contains($c, 'href="https://app.tally.example/">Open app</a>'), 'non-SSO card keeps its direct link');
+  assert_true(str_contains($c, 'href="https://app.remote.example/">Open app</a>'), 'non-SSO card keeps its direct link');
   assert_true(!str_contains($c, 'href="https://gst.thesunny.in/"'), 'no direct link to the SSO app');
   assert_true(str_contains(page_project('gst-bill'), 'href="/desk.html">Open app</a>'), 'gst-bill details');
-  $t = page_project('tally-web');
-  assert_true(str_contains($t, 'href="https://app.tally.example/">Open app</a>') && !str_contains($t, 'href="/desk.html">Open app'), 'non-SSO details');
+  $t = page_project('pc-remote');
+  assert_true(str_contains($t, 'href="https://app.remote.example/">Open app</a>') && !str_contains($t, 'href="/desk.html">Open app'), 'non-SSO details');
 }

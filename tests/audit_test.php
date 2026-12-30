@@ -45,7 +45,7 @@ function test_audit_route_lists_newest_first() {
 }
 function test_user_role_assigns_projects() {
   $u = mkuser(); $id = (int)$u['id'];
-  assert_eq(false, call('user_set_role', $id, 'project_admin', ['remote-portal'])['ok']);
+  assert_eq(false, call('user_set_role', $id, 'project_admin', ['tally-backup'])['ok']);
   assert_eq(false, call('user_set_role', $id, 'root', [])['ok']);
   assert_eq(false, call('user_set_role', 999, 'customer', [])['ok']);
   assert_eq(true, call('user_set_role', $id, 'project_admin', ['hrms', 'gst-bill'])['ok']);

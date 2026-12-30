@@ -1,6 +1,6 @@
 <?php
 // Who may open which demo: verified, not blocked, and inside the trial (all demos) or a paid plan (its listed demos).
-const DEMO_HOSTS = ['bill' => 'gst-bill', 'tally' => 'tally-web', 'hrms' => 'hrms', 'erp' => 'endosmart-erp', 'tview' => 'tview'];
+const DEMO_HOSTS = ['bill' => 'gst-bill', 'hrms' => 'hrms', 'erp' => 'endosmart-erp', 'tview' => 'tview'];
 
 function host_slug(string $host): ?string {
   $h = strtolower(preg_replace('/:\d+$/', '', trim($host)));

@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const md = require('./tools/md.js');
 const OUT = path.join(__dirname, 'site');
-const V = '21';
+const V = '22';
 // GA4 Measurement ID (e.g. 'G-XXXXXXXXXX'). Empty = analytics off. Loads only after the visitor accepts cookies.
 const GA_ID = 'G-162KZDJS7N';
 // Google Tag Manager container (GA4 tags are configured inside GTM). Loads only after consent.
@@ -91,16 +91,16 @@ const checks = li => `<ul class="check">${li.map(x => `<li>${x}</li>`).join('')}
 
 // ---------- content ----------
 const services = [
-  ['🖥️', 'Servers &amp; IT Infrastructure', 'Windows Server, Ubuntu/Linux, IIS and remote desktop farms that stay up.', ['Server setup, hardening &amp; patching', 'RDP / TSplus for remote branches', 'Active monitoring &amp; health checks', 'Fixing slow, hanging systems']],
-  ['✉️', 'Business Email Hosting', 'Your own professional mail server &mdash; no per-user fees.', ['Self-hosted Mailcow / webmail', 'Migration from old servers, zero mail loss', 'SPF, DKIM, DMARC &amp; spam filtering', 'Outlook, phone &amp; webmail setup']],
-  ['☁️', 'Cloud &amp; Hosting', 'Oracle Cloud, Docker and DNS done properly.', ['Cloud VMs &amp; Docker deployments', 'Free SSL (Let&rsquo;s Encrypt) &amp; auto-renew', 'Cloudflare / GoDaddy DNS', 'cPanel &amp; website migrations']],
-  ['⚙️', 'Web &amp; App Development', 'Business apps that match how your team really works.', ['React, Node.js, PHP &amp; MySQL', 'Firebase &amp; PostgreSQL back-ends', 'Android apps (Flutter / WebView)', 'Dashboards, reports &amp; admin panels']],
-  ['📊', 'Tally &amp; ERP Integration', 'Your accounting data, live in the browser.', ['Tally XML / ODBC data sync', 'Receivables, GST &amp; billing tools', 'Multi-company dashboards', 'ERP &harr; Tally invoice links']],
-  ['🛡️', 'Backup, Security &amp; VPN', 'Sleep well &mdash; your data has a second home.', ['Automated, verified backups', 'Off-site copy over private VPN', 'Firewall, brute-force protection', 'Failure alerts by email']],
+  ['🖥️', 'Servers &amp; IT Infrastructure', 'Windows Server, Ubuntu/Linux, IIS and remote desktop farms that stay up.', ['In-house server hosting', 'Server setup, hardening &amp; patching', 'RDP / TSplus for remote branches', 'Active monitoring &amp; health checks', 'Fixing slow, hanging systems']],
+  ['✉️', 'Business Email Hosting', 'Your own professional mail server &mdash; no per-user fees.', ['Private email hosting', 'Self-hosted Mailcow / webmail', 'Migration from old servers, zero mail loss', 'SPF, DKIM, DMARC &amp; spam filtering', 'Outlook, phone &amp; webmail setup']],
+  ['☁️', 'Cloud &amp; Hosting', 'Oracle Cloud, Docker and DNS done properly.', ['Cloud &amp; IT infrastructure management', 'Cloud VMs &amp; Docker deployments', 'Free SSL (Let&rsquo;s Encrypt) &amp; auto-renew', 'Cloudflare / GoDaddy DNS', 'cPanel &amp; website migrations']],
+  ['⚙️', 'Web, App &amp; AI Development', 'Business apps that match how your team really works.', ['AI agent development &amp; integration', 'AI tools &amp; business process automation', 'Web &amp; application portal development', 'React, Node.js, PHP &amp; MySQL', 'Firebase &amp; PostgreSQL back-ends', 'Android apps (Flutter / WebView)', 'Dashboards, reports &amp; admin panels']],
+  ['📊', 'Tally, ERP &amp; CRM', 'Your accounting data, live in the browser.', ['ERP &amp; CRM management', 'Workflow automation &amp; optimization', 'Tally XML / ODBC data sync', 'Receivables, GST &amp; billing tools', 'Multi-company dashboards', 'ERP &harr; Tally invoice links']],
+  ['🛡️', 'Backup, Security &amp; VPN', 'Sleep well &mdash; your data has a second home.', ['Firewall solutions &amp; development', 'Endpoint security solutions &amp; management', 'Automated, verified backups', 'Off-site copy over private VPN', 'Firewall, brute-force protection', 'Failure alerts by email']],
 ];
 const demos = [
   ['gst-bill', 'bill.thesunny.in', '🧾', 'GST Bill', 'GST invoices, customers, items and reports in the browser.'],
-  ['tally-web', 'tally.thesunny.in', '📒', 'Tally Web', 'See Tally ledgers, outstanding and vouchers from any browser &mdash; demo company data.'],
+  ['pc-remote', 'remote.thesunny.in', '🖥️', 'Office &amp; Branch PC Remote', 'Reach office and branch PCs from any browser &mdash; each office or branch in its own remote group, two-factor login.'],
   ['hrms', 'hrms.thesunny.in', '👥', 'HRMS &amp; Payroll', 'Employees, attendance, leave and payroll with statutory components &mdash; sample staff.'],
   ['endosmart-erp', 'erp.thesunny.in', '🏭', 'EndoSmart ERP', 'Orders, components, inventory, asset bank and staff &mdash; built for a medical-device maker.'],
   ['tview', 'tview.thesunny.in', '📈', 'TVIEW Receivables', 'Receivables, ageing and follow-ups from Tally data, multi-company &mdash; sample companies.'],

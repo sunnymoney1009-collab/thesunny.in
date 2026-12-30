@@ -15,7 +15,7 @@
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const date = ts => new Date(ts * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   // only go back to our own pages / demo hosts after login
-  const safeNext = n => (n && (/^\/[a-z0-9\-\/.]*$/i.test(n) || /^https:\/\/[a-z0-9-]+\.thesunny\.in\//i.test(n))) ? n : '/desk.html';
+  const safeNext = n => (n && (/^\/[a-z0-9\-\/.]*$/i.test(n) || /^\/desk\.html\?go=[a-z0-9-]+$/.test(n) ||/^https:\/\/[a-z0-9-]+\.thesunny\.in\//i.test(n))) ? n : '/desk.html';
 
   // header key + demo buttons when logged in
   const page = (location.pathname.split('/').pop() || 'index').replace('.html', '');

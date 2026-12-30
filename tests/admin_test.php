@@ -17,7 +17,7 @@ function test_admin_login_rate_limited() {
 function test_member_session_cannot_call_admin() { login_as(); assert_eq(401, call('route', 'GET', '/api/admin/users')['_status']); }
 function test_admin_route_needs_csrf() { admin_in(); $GLOBALS['TS_HEADERS_IN'] = ['X-CSRF' => 'bad']; assert_eq(403, call('route', 'POST', '/api/admin/plan-toggle')['_status']); }
 function test_plan_save_rejects_case_slug() {
-  assert_eq(false, call('plan_save', ['name' => 'X', 'price_rupees' => '100', 'days' => '30', 'projects' => ['remote-portal'], 'active' => '1'])['ok']);
+  assert_eq(false, call('plan_save', ['name' => 'X', 'price_rupees' => '100', 'days' => '30', 'projects' => ['tally-backup'], 'active' => '1'])['ok']);
 }
 function test_plan_save_create_and_edit() {
   $r = call('plan_save', ['name' => 'Quarterly', 'price_rupees' => '1299', 'days' => '90', 'projects' => ['gst-bill', 'hrms'], 'active' => '1', 'sort' => '3']);

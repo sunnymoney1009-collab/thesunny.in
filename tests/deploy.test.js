@@ -506,3 +506,20 @@ test('nginx.conf: marketing dashboards allow provider pictures; the rest of the 
   assert.doesNotMatch(server, /fbcdn|ggpht/, 'server-level CSP unchanged');
   assert.ok(t.indexOf('location /marketing-agent/ {') > t.indexOf('location ~ /\. { return 404; }'));
 });
+
+// ---------- Tally Web demo retired 2026-12-27; remote.thesunny.in is MeshCentral (Mailcow remote.conf, not in this repo) ----------
+test('compose: Tally Web container gone', () => {
+  const s = fs.readFileSync(path.join(DIR, 'docker-compose.yml'), 'utf8');
+  assert.ok(!/^\s+tally:/m.test(s) && !s.includes('thesunny-tally'), 'no tally service');
+});
+
+test('Mailcow demos conf: no upstream to the old container, tally.thesunny.in redirects to the catalogue, remote host untouched', () => {
+  const s = fs.readFileSync(path.join(DIR, 'thesunny-demos.conf'), 'utf8');
+  assert.ok(!s.includes('thesunny-tally'), 'no upstream to the old container');
+  assert.ok(!s.includes('remote.thesunny.in thesunny'), 'remote.thesunny.in is served by MeshCentral, not the demo map');
+  const i = s.indexOf('# Tally Web demo was retired');
+  assert.ok(i > 0);
+  const main = s.slice(s.indexOf('listen 443 ssl;'), i);
+  assert.ok(!main.includes('tally.thesunny.in') && !main.includes('remote.thesunny.in'), 'neither host in the gated server');
+  assert.match(s.slice(i), /server_name tally\.thesunny\.in;[\s\S]*return 301 https:\/\/thesunny\.in\/projects\.html;/);
+});
