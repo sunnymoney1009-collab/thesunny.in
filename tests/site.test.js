@@ -105,8 +105,8 @@ test('verify page has otp form and resend button', () => {
   const h = read('verify.html');
   assert.ok(h.includes('id="otp-form"') && h.includes('id="otp-resend"') && h.includes('pattern="[0-9]{6}"') && h.includes('autocomplete="one-time-code"'));
 });
-test('every page references ?v=17', () => {
-  for (const f of ALL_PAGES.filter(x => !/^google/.test(x))) { const h = read(f); assert.ok(h.includes('?v=17'), f); assert.doesNotMatch(h, /\?v=16/, f); }
+test('every page references ?v=18', () => {
+  for (const f of ALL_PAGES.filter(x => !/^google/.test(x))) { const h = read(f); assert.ok(h.includes('?v=18'), f); assert.doesNotMatch(h, /\?v=17/, f); }
 });
 test('main.js whatsapp button uses DOM methods only', () => {
   const js = read('js/main.js');
@@ -195,7 +195,7 @@ test('interpolation checker rejects unsafe and accepts safe snippets', () => {
 test('desk page has all sections and loads desk.js after account.js', () => {
   const h = read('desk.html');
   for (const id of ['welcome', 'software', 'recent', 'notifications', 'tickets', 'profile', 'sessions', 'help']) assert.ok(h.includes('id="' + id + '"'), id);
-  assert.ok(h.includes('/js/desk.js?v=17'));
+  assert.ok(h.includes('/js/desk.js?v=18'));
   assert.ok(h.indexOf('/js/account.js') < h.indexOf('/js/desk.js'));
   assert.ok(!read('index.html').includes('desk.js'));
 });
@@ -266,4 +266,25 @@ test('desk.js Recent opens SSO projects through /api/open (data-open), others by
   assert.match(rec, /<button class="desk-key" type="button" data-open="\$\{esc\(p\.slug\)\}">/, 'SSO entry is a data-open button');
   assert.doesNotMatch(rec.split(':')[0], /p\.host/, 'SSO entry never links the demo host');
   assert.ok(read('css/style.css').includes('#desk-recent button.desk-key{'), 'button styled like the links');
+});
+
+test('marketing-agent act page carries no analytics and sends no referrer', () => {
+  const h = read('marketing-agent/act.html');
+  assert.doesNotMatch(h, /data-ga=|data-gtm=/);
+  assert.match(h, /<meta name="referrer" content="no-referrer">/);
+  assert.match(h, /noindex/);
+});
+
+test('marketing-agent page is noindex and loads mkt.js', () => {
+  const h = read('marketing-agent/index.html');
+  assert.match(h, /<meta name="robots" content="noindex, nofollow">/);
+  assert.match(h, /<script src="\/js\/mkt\.js\?v=[^"]+" defer><\/script>/);
+  assert.doesNotMatch(h, /data-ga=|data-gtm=/);
+  assert.match(h, /<meta name="referrer" content="no-referrer">/);
+  for (const t of ['Overview', 'Email Commands', 'Campaigns', 'Pending', 'Approved', 'Calendar', 'Website Data', 'Music', 'Settings', 'Activity'])
+    assert.ok(read('js/mkt.js').includes("'" + t + "'"), 'tab ' + t);
+  assert.match(read('js/mkt.js'), /ai-calls/, 'Activity lists AI calls');
+  assert.doesNotMatch(read('js/mkt.js'), /innerHTML/, 'no innerHTML with data');
+  assert.doesNotMatch(read('js/mkt.js'), /Social accounts|Analytics/);
+  assert.match(h, /href="\/admin\.html"/);
 });

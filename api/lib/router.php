@@ -5,6 +5,8 @@ function routes(): array {
   $admin = [];
   foreach (admin_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, $fn);
   foreach (padmin_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = audited('padmin_guard', $action, $fn);
+  foreach (mkt_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, $fn);
+  foreach (mkt_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { require_admin(); return $fn(); };
   return $admin + [
     'POST /api/captcha'  => fn() => captcha_new(),
     'POST /api/signup'   => fn() => signup($in()),
@@ -26,6 +28,7 @@ function routes(): array {
     'POST /api/open'     => function () use ($in) { $u = member_or_401(); require_csrf(); $b = $in(); return sso_open($u, (string)($b['slug'] ?? ''), (string)($b['next'] ?? '')); },
     'POST /api/sso/redeem' => fn() => sso_redeem($in()),
     'POST /api/sso/alive' => fn() => sso_alive($in()),
+    'POST /api/sso/tenant-state' => fn() => sso_tenant_state($in()),
     'POST /api/sso/provisioned' => fn() => sso_provisioned($in()),
     'GET /api/tickets'   => fn() => ['ok' => true, 'tickets' => tickets_mine(member_or_401())],
     'GET /api/ticket'    => function () { $t = ticket_get(member_or_401(), (int)($_GET['id'] ?? 0)); if (!$t) json_out(['ok' => false, 'msg' => 'Ticket not found.'], 404); return ['ok' => true, 'ticket' => $t]; },
@@ -41,6 +44,15 @@ function routes(): array {
     'POST /api/pay/order'  => fn() => pay_order($in()),
     'POST /api/pay/verify' => fn() => pay_verify($in()),
     'POST /api/pay/webhook'=> fn() => pay_webhook((string)file_get_contents('php://input'), (string)($_SERVER['HTTP_X_RAZORPAY_SIGNATURE'] ?? '')),
+    // marketing agent approval links: public, the token is the auth. GET only describes; POST acts.
+    'GET /api/mkt/act'  => fn() => act_describe((string)($_GET['t'] ?? '')),
+    'POST /api/mkt/act' => function () use ($in) {
+      $key = 'mkt-act:' . md5(client_ip());
+      if (rate_count($key, 3600) >= 20) json_out(['ok' => false, 'state' => 'limited', 'message' => 'Too many tries. Please wait an hour.'], 429);
+      rate_hit($key);
+      $b = $in();
+      return act_do((string)($b['t'] ?? ''), (string)($b['note'] ?? ''), client_ip());
+    },
     // owner admin
     'POST /api/admin/login'        => fn() => admin_login($in()),
     'GET /api/admin/me'            => function () { require_admin(); return ['ok' => true, 'csrf' => current_admin()['csrf']]; },

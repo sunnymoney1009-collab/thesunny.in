@@ -2,7 +2,7 @@
 # deploy/tools/tenant-backup.sh against the throwaway MariaDB of tests/gst/run.sh (never the server).
 # run.sh supplies BIN (MariaDB bin dir) and ROOT_CNF (root client defaults file). DUMP/SQL point at the local
 # client binaries, REPORT at a fake that logs the JSON lines and answers --pending-deletes from a file,
-# BACKUP_ROOT at a scratch dir.
+# BACKUP_ROOT at a scratch dir. ENGINES=gst: the hr engine is tested by tests/hr/backup_script_test.sh.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$HERE/../../deploy/tools/tenant-backup.sh"
@@ -51,7 +51,7 @@ EOF
 export BIN ROOT_CNF PENDING_FILE="$T/pending" REPORT_LOG="$T/report.log"
 run_script() {
   : > "$REPORT_LOG"
-  DUMP="sh '$T/dump.sh'" SQL="'$BIN/mariadb.exe' --defaults-extra-file='$ROOT_CNF'" REPORT="sh '$T/report.sh'" \
+  ENGINES=gst DUMP="sh '$T/dump.sh'" SQL="'$BIN/mariadb.exe' --defaults-extra-file='$ROOT_CNF'" REPORT="sh '$T/report.sh'" \
     BACKUP_ROOT="$R" bash "$SCRIPT" >"$T/out.log" 2>&1
 }
 

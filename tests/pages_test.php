@@ -59,12 +59,12 @@ function test_details_escapes_all_text_fields() {
 }
 function test_open_app_link_desk_only_for_sso_projects() {
   db()->exec("UPDATE projects SET app_host = 'gst.thesunny.in' WHERE slug = 'gst-bill'");
-  db()->exec("UPDATE projects SET app_host = 'app.tview.example' WHERE slug = 'tview'");
+  db()->exec("UPDATE projects SET app_host = 'app.tally.example' WHERE slug = 'tally-web'");
   $c = page_catalogue();
   assert_true(str_contains($c, 'href="/desk.html">Open app</a>'), 'gst-bill card opens through the desk');
-  assert_true(str_contains($c, 'href="https://app.tview.example/">Open app</a>'), 'tview card keeps its direct link');
+  assert_true(str_contains($c, 'href="https://app.tally.example/">Open app</a>'), 'non-SSO card keeps its direct link');
   assert_true(!str_contains($c, 'href="https://gst.thesunny.in/"'), 'no direct link to the SSO app');
   assert_true(str_contains(page_project('gst-bill'), 'href="/desk.html">Open app</a>'), 'gst-bill details');
-  $t = page_project('tview');
-  assert_true(str_contains($t, 'href="https://app.tview.example/">Open app</a>') && !str_contains($t, 'href="/desk.html">Open app'), 'tview details');
+  $t = page_project('tally-web');
+  assert_true(str_contains($t, 'href="https://app.tally.example/">Open app</a>') && !str_contains($t, 'href="/desk.html">Open app'), 'non-SSO details');
 }

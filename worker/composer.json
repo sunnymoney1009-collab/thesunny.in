@@ -1,0 +1,17 @@
+{
+  "name": "thesunny/marketing-worker",
+  "description": "thesunny.in AI Marketing Agent worker (IMAP intake, job queue, AI providers, renderers). No social-media publishing.",
+  "type": "project",
+  "license": "proprietary",
+  "require": {
+    "php": "^8.3",
+    "anthropic-ai/sdk": "^1.20",
+    "webklex/php-imap": "^6"
+  },
+  "config": {
+    "platform": { "php": "8.3" },
+    "optimize-autoloader": true,
+    "sort-packages": true,
+    "allow-plugins": { "php-http/discovery": true }
+  }
+}

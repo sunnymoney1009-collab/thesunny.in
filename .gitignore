@@ -4,3 +4,4 @@ data/
 secret/
 .superpowers/
 assets/*.tmp
+worker/vendor/
