@@ -21,8 +21,11 @@ const MKT_PUB_YT_PRIVATE = "YouTube kept this private until Google's audit; publ
 // Note of a skipped row whose platform was not connected when it came up: Retry is allowed once the account is connected.
 // The Instagram form (Meta connected, no Instagram business account linked) adds a suffix.
 const MKT_PUB_NOT_CONNECTED = 'not connected';
-// Note of every member publication row in M4: no publish job is queued for a member workspace.
-const MKT_PUB_MEMBER_HAND = 'Post by hand: posting to your own accounts opens soon';
+// Note of a member row whose platform review is still pending (at approve or at run time): it is posted by hand.
+const MKT_PUB_MEMBER_REVIEW = 'Post by hand: posting to your own accounts opens after platform approval';
+const MKT_PUB_MEMBER_HAND = MKT_PUB_MEMBER_REVIEW; // M4 name, kept as an alias
+// Note of a member row whose publish job was stopped for credits: failed, retryable, never re-armed by the orphan sweep.
+const MKT_PUB_NO_CREDITS_NOTE = 'Out of credits: buy credits, then press Retry';
 const MKT_PUB_TERMINAL = ['posted', 'failed', 'skipped', 'cancelled', 'by_hand'];
 
 function pub_note_not_connected(string $note): bool {
@@ -43,13 +46,13 @@ function pub_enqueue(int $version_id): int {
   $queued = 0;
   $member = mkt_ws_current() > 0;
   foreach ($pieces->fetchAll() as $p) {
-    if ($member) { // M4: members post by hand; member publishing (and its review flags) comes in M5
-      $ins->execute([$p['id'], $version_id, $cid, MKT_PUB_TARGETS[$p['format']] ?? (string)$p['format'], 'by_hand', MKT_PUB_MEMBER_HAND, $t, $t]);
-      continue;
-    }
     $map = MKT_PUB_TARGETS[$p['format']] ?? null;
     if ($map === null) { // unmapped formats keep a stable target so the unique key still guards a second approve
       $ins->execute([$p['id'], $version_id, $cid, (string)$p['format'], 'by_hand', 'Post by hand: no API for this format', $t, $t]);
+      continue;
+    }
+    if ($member && mkt_review_state(pub_target_platform($map)) !== 'approved') { // member posting waits for the platform review
+      $ins->execute([$p['id'], $version_id, $cid, $map, 'by_hand', MKT_PUB_MEMBER_REVIEW, $t, $t]);
       continue;
     }
     $ins->execute([$p['id'], $version_id, $cid, $map, 'queued', null, $t, $t]);
@@ -169,7 +172,7 @@ function mkt_publish_status(array $statuses): ?string {
 }
 
 function pub_rows(int $campaign_id): array {
-  $st = mkt_db()->prepare('SELECT b.id, b.piece_id, b.version_id, b.campaign_id, b.target, b.status, b.tries, b.remote_id, b.permalink, b.note, b.error, b.posted_at, b.updated_at, p.format FROM publications b JOIN pieces p ON p.id = b.piece_id WHERE b.campaign_id = ? ORDER BY b.id');
+  $st = mkt_db()->prepare('SELECT b.id, b.piece_id, b.version_id, b.campaign_id, b.target, b.status, b.tries, b.remote_id, b.permalink, b.note, b.error, b.posted_at, b.updated_at, b.likes, b.comments, b.views, b.reach, p.format FROM publications b JOIN pieces p ON p.id = b.piece_id WHERE b.campaign_id = ? ORDER BY b.id');
   $st->execute([$campaign_id]);
   return $st->fetchAll();
 }

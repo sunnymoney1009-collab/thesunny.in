@@ -15,11 +15,13 @@ function wws_app_db(array $rows): string {
 }
 function wws_fake(): ArrayObject {
   $GLOBALS['MKT_LOG'] = [];
+  $GLOBALS['WWS_PREV_NOW'] = $GLOBALS['TS_NOW'] ?? null;
+  $GLOBALS['TS_NOW'] = strtotime('2027-01-05 03:00:00 Asia/Kolkata'); // before 04:00 IST: the daily insights schedule stays quiet
   $calls = new ArrayObject();
   $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use ($calls) { $calls[] = [$fn, mkt_ws_current()]; return ['changed' => 0, 'total' => 0, 'skipped' => 0]; };
   return $calls;
 }
-function wws_done(string $f): void { unset($GLOBALS['MKT_DISPATCH_FAKE'], $GLOBALS['MKT_LOG']); putenv('TS_APP_DB'); unset($GLOBALS['TS_MKT_PDO'], $GLOBALS['TS_MKT_PDO0']); putenv('TS_MKT_DB=:memory:'); foreach ([$f, $f . '.owner'] as $x) if (is_file($x)) unlink($x); mkt_ws_use(0); }
+function wws_done(string $f): void { if (($GLOBALS['WWS_PREV_NOW'] ?? null) === null) unset($GLOBALS['TS_NOW']); else $GLOBALS['TS_NOW'] = $GLOBALS['WWS_PREV_NOW']; unset($GLOBALS['WWS_PREV_NOW']); unset($GLOBALS['MKT_DISPATCH_FAKE'], $GLOBALS['MKT_LOG']); putenv('TS_APP_DB'); unset($GLOBALS['TS_MKT_PDO'], $GLOBALS['TS_MKT_PDO0']); putenv('TS_MKT_DB=:memory:'); foreach ([$f, $f . '.owner'] as $x) if (is_file($x)) unlink($x); mkt_ws_use(0); }
 
 function test_worker_round_runs_each_workspace_job_in_its_db() {
   $f = wws_app_db([1 => 'active']);
@@ -39,16 +41,16 @@ function test_member_job_kind_guard() {
   $f = wws_app_db([1 => 'active']);
   $calls = wws_fake();
   try {
-    mkt_ws_use(1); $id = job_add('publish', ['pub_id' => 1]); mkt_ws_use(0);
+    mkt_ws_use(1); $id = job_add('notify_fail', ['job_id' => 1]); mkt_ws_use(0);
     mkt_worker_round();
     assert_eq(0, count($calls), 'dispatch never called');
     mkt_ws_use(1);
     $r = mkt_db()->query("SELECT status, error FROM jobs WHERE id = $id")->fetch();
     assert_eq('failed', $r['status']);
     assert_eq('not available for member workspaces yet', $r['error']);
-    assert_true(mkt_member_job_allowed(['kind' => 'kb_refresh']) && !mkt_member_job_allowed(['kind' => 'publish']));
+    assert_true(mkt_member_job_allowed(['kind' => 'kb_refresh']) && !mkt_member_job_allowed(['kind' => 'notify_fail']));
     mkt_ws_use(0);
-    assert_true(mkt_member_job_allowed(['kind' => 'publish']), 'ws0 always allowed');
+    assert_true(mkt_member_job_allowed(['kind' => 'notify_fail']), 'ws0 always allowed');
   } finally { wws_done($f); }
 }
 
@@ -114,7 +116,7 @@ function test_startup_recovery_covers_member_workspaces() {
 function test_owner_status_alive_while_member_job_runs() {
   $f = wws_app_db([1 => 'active']);
   $GLOBALS['MKT_LOG'] = [];
-  $GLOBALS['TS_NOW'] = 1_800_000_000;
+  $GLOBALS['TS_NOW'] = 1_799_958_600; // 02:00 IST: the daily insights schedule (from 04:00) stays quiet
   $seen = [];
   $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use (&$seen) {
     $GLOBALS['TS_NOW'] += 300; // a long crawl: the owner heartbeat alone would be stale (> MKT_WORKER_ALIVE_SECS)
@@ -187,21 +189,21 @@ function test_member_command_end_to_end() {
   } finally { e2e_cleanup(); mkt_ws_use(0); }
 }
 
-function test_member_publish_still_refused() {
+function test_member_notify_fail_still_refused() { // M2-M4 name: test_member_publish_still_refused (publish opened in M5)
   $f = wws_app_db([1 => 'active']);
   $calls = wws_fake();
   try {
-    mkt_ws_use(1); $id = job_add('publish', ['pub_id' => 1]); mkt_ws_use(0);
+    mkt_ws_use(1); $id = job_add('notify_fail', ['job_id' => 1]); mkt_ws_use(0);
     mkt_worker_round();
     assert_eq(0, count($calls), 'dispatch never called');
     mkt_ws_use(1);
     $r = mkt_db()->query("SELECT status, error FROM jobs WHERE id = $id")->fetch();
     assert_eq('failed', $r['status']);
     assert_eq('not available for member workspaces yet', $r['error']);
-    foreach (['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise'] as $k) assert_true(mkt_member_job_allowed(['kind' => $k]), $k);
-    foreach (['publish', 'social_import', 'notify_fail'] as $k) assert_true(!mkt_member_job_allowed(['kind' => $k]), $k);
-    $GLOBALS['MKT_MEMBER_KINDS_TEST'] = ['publish'];
-    assert_true(!mkt_member_job_allowed(['kind' => 'publish']), 'no test hook any more');
+    foreach (['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise', 'publish', 'social_import', 'insights'] as $k) assert_true(mkt_member_job_allowed(['kind' => $k]), $k);
+    foreach (['notify_fail'] as $k) assert_true(!mkt_member_job_allowed(['kind' => $k]), $k);
+    $GLOBALS['MKT_MEMBER_KINDS_TEST'] = ['notify_fail'];
+    assert_true(!mkt_member_job_allowed(['kind' => 'notify_fail']), 'no test hook any more');
     unset($GLOBALS['MKT_MEMBER_KINDS_TEST']);
   } finally { wws_done($f); }
 }

@@ -42,44 +42,49 @@ function mkt_pint(array $p, string $k): int {
   return (int)$v;
 }
 
-function mkt_dispatch(array $job): void {
+// Returns true for every kind but publish, which returns whether the run posted its row (mkt_run_job charges on it).
+function mkt_dispatch(array $job): bool {
   $p = (array)($job['payload'] ?? []);
   $kind = (string)($job['kind'] ?? '');
   switch ($kind) {
     case 'make_brief':
       $v = mkt_call('make_brief', mkt_pint($p, 'mail_id'));
       if ($v !== null) mkt_call('plan_campaign', (int)$v);
-      return;
-    case 'render_piece': mkt_call('render_piece', mkt_pint($p, 'piece_id')); return;
-    case 'send_approval': mkt_call('send_approval', mkt_pint($p, 'version_id')); return;
-    case 'reply': mkt_call('handle_reply', mkt_pint($p, 'mail_id'), mkt_pint($p, 'version_id')); return;
-    case 'revise': mkt_call('revise', mkt_pint($p, 'version_id'), (string)($p['note'] ?? '')); return;
+      return true;
+    case 'render_piece': mkt_call('render_piece', mkt_pint($p, 'piece_id')); return true;
+    case 'send_approval': mkt_call('send_approval', mkt_pint($p, 'version_id')); return true;
+    case 'reply': mkt_call('handle_reply', mkt_pint($p, 'mail_id'), mkt_pint($p, 'version_id')); return true;
+    case 'revise': mkt_call('revise', mkt_pint($p, 'version_id'), (string)($p['note'] ?? '')); return true;
     case 'kb_refresh':
       if (mkt_ws_current() > 0) { // member: own verified sites, own KB (the owner path below stays exactly as before)
         $r = mkt_call('kb_refresh_ws');
         mkt_log(sprintf('kb_refresh ws%d: %d page(s) changed, %d skipped', mkt_ws_current(), (int)($r['changed'] ?? 0), (int)($r['skipped'] ?? 0)));
-        return;
+        return true;
       }
       $r = mkt_call('kb_refresh', 'mkt_kb_fetch');
       $app = mkt_app_pdo();
       $n = mkt_call('kb_from_app', $app);
       $app = null;
       mkt_log(sprintf('kb_refresh: %d page(s) changed, %d app item(s)', (int)($r['changed'] ?? 0), (int)$n));
-      return;
-    case 'publish': mkt_call('pub_run', mkt_pint($p, 'pub_id')); return; // pub_run owns the row retries, so the job itself ends done
+      return true;
+    case 'publish': return (bool)mkt_call('pub_run', mkt_pint($p, 'pub_id')); // pub_run owns the row retries, so the job itself ends done
     case 'social_import':
       $pf = (string)($p['platform'] ?? '');
       if (!in_array($pf, ['meta', 'google'], true)) throw new InvalidArgumentException('social_import needs platform meta or google');
       $n = mkt_call('social_import', $pf); // never throws on API trouble: the job ends done
       mkt_log("social_import $pf: $n post(s)");
-      return;
-    case 'mydata_pdf': mkt_call('mydata_pdf', mkt_pint($p, 'file_id')); return;
+      return true;
+    case 'insights':
+      $n = mkt_call('insights_run'); // never throws on API trouble; not metered
+      mkt_log('insights ws' . mkt_ws_current() . ": $n row(s) updated");
+      return true;
+    case 'mydata_pdf': mkt_call('mydata_pdf', mkt_pint($p, 'file_id')); return true;
     case 'notify_fail':
       $id = (int)($p['job_id'] ?? 0);
       $text = "Job #$id failed after " . MKT_JOB_MAX_TRIES . " tries and was stopped.\n\nError: " . mb_substr((string)($p['err'] ?? ''), 0, 500)
         . "\n\nYou can retry it from the marketing dashboard.";
       mkt_call('send_notice', MKT_JOB_FAIL_SUBJECT, $text, null);
-      return;
+      return true;
   }
   throw new InvalidArgumentException('unknown job type: ' . mb_substr($kind, 0, 60));
 }
@@ -117,7 +122,8 @@ function mkt_run_job(array $job): bool {
     try {
       $hold = mkt_job_reserve($w, $job);
     } catch (OutOfCreditsException | PlatformCapException $e) {
-      mkt_credits_stop($job, $e);
+      mkt_credits_stop($job, $e); // no mail for a publish job: only a mailed make_brief gets one
+      if ($kind === 'publish') mkt_publish_stop($job, $e);
       return false;
     } catch (Throwable $e) {
       $err = mkt_err($e);
@@ -140,7 +146,7 @@ function mkt_run_job(array $job): bool {
   };
   try {
     try {
-      mkt_dispatch($job);
+      $charge = mkt_dispatch($job);
     } catch (BudgetException $e) {
       $settle(false);
       if ($w > 0) { mkt_credits_stop($job, $e); return false; } // members: no budget mail
@@ -156,7 +162,8 @@ function mkt_run_job(array $job): bool {
       try { job_fail($id, $err); } catch (Throwable $e2) { mkt_log("job $id: could not record failure: " . mkt_err($e2)); }
       return false;
     }
-    $settle(true);
+    // a publish run that did not post (by_hand, skipped, re-queued, failed) is not charged: its hold is returned
+    $settle($charge);
     // a failed status write leaves the job 'running': the restart sees the settled hold and marks it done, never re-runs it
     try { job_done($id); } catch (Throwable $e) { mkt_log("job $id: could not mark done: " . mkt_err($e)); }
     mkt_log(sprintf('job %d %s done (%.1f s)', $id, $kind, microtime(true) - $t0));
@@ -191,6 +198,21 @@ function mkt_credits_stop(array $job, Throwable $e): void {
     }
     mkt_call('send_notice', $subject, $text, null);
   } catch (Throwable $e2) { mkt_log("job $id: out-of-credits notice failed: " . mkt_err($e2)); }
+}
+
+// A member publish job stopped before it ran: its row becomes failed (no try used, retryable with pub-retry, never re-armed
+// by the orphan sweep, which only touches queued rows). The note says to buy credits, or carries the cap stop message.
+// Only a queued row is turned into failed: a stray job for a row that is by_hand, skipped or failed leaves it as it is.
+function mkt_publish_stop(array $job, Throwable $e): void {
+  $id = (int)$job['id'];
+  try {
+    $pub = (int)(mkt_job_payload($job)['pub_id'] ?? 0);
+    if ($pub <= 0) return;
+    $err = mkt_err($e);
+    $note = $e instanceof OutOfCreditsException && str_starts_with($err, 'Out of credits') ? MKT_PUB_NO_CREDITS_NOTE : $err;
+    $db = mkt_db();
+    pub_flip($pub, 'queued', 'failed', ', note = ' . $db->quote(mb_substr(mkt_redact($note), 0, 500)) . ', error = ' . $db->quote(mb_substr(mkt_redact($err), 0, 1000)));
+  } catch (Throwable $e2) { mkt_log("job $id: could not stop the publish row: " . mkt_err($e2)); }
 }
 
 // Single worker: a job still 'running' at start was cut off (restart, OOM). Counts as a failed try.
@@ -283,8 +305,20 @@ function mkt_kb_schedule(): bool {
   return true;
 }
 
-// Member workspaces (w > 0) may only run these kinds. publish, social_import and notify_fail stay refused until M5.
-const MKT_MEMBER_JOB_KINDS = ['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise'];
+// Queues insights once per IST day, from 04:00 on (catches up later that day if the worker was down).
+// A member workspace with no live post in the insights window (30 days, as insights_run) queues nothing that day.
+function mkt_insights_schedule(): bool {
+  if ((int)mkt_ist_date('G') < 4) return false;
+  $today = mkt_ist_date('Y-m-d');
+  if (mkt_setting('insights_date') === $today) return false;
+  if (mkt_ws_current() > 0 && !mkt_row("SELECT 1 FROM publications WHERE status = 'posted' AND COALESCE(remote_id, '') <> '' AND posted_at >= ? LIMIT 1", [now() - 30 * 86400])) return false;
+  job_add('insights', []);
+  mkt_setting_set('insights_date', $today);
+  return true;
+}
+
+// Member workspaces (w > 0) may only run these kinds. notify_fail stays refused (member failures show on the dashboard).
+const MKT_MEMBER_JOB_KINDS = ['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise', 'publish', 'social_import', 'insights'];
 
 // Workspace 0 may run everything; a member job of any other kind is refused before dispatch.
 function mkt_member_job_allowed(array $job): bool {
@@ -320,8 +354,10 @@ function mkt_worker_workspaces(): array {
 }
 
 // One pass over the workspaces: claim and run up to $per_ws jobs in each (the owner keeps MKT_JOBS_PER_ROUND).
+// Each member workspace also gets its publish sweep (orphan re-arm and summary retry when $sweep, run.php's 300 s cadence)
+// and its weekly social import (the owner's sweep and social schedule run from run.php).
 // A workspace that cannot be opened is logged and skipped. Always leaves workspace 0 selected. Returns jobs run.
-function mkt_worker_round(int $per_ws = 2): int {
+function mkt_worker_round(int $per_ws = 2, bool $sweep = false): int {
   $worked = 0;
   try {
     foreach (mkt_worker_workspaces() as $w) {
@@ -334,6 +370,12 @@ function mkt_worker_round(int $per_ws = 2): int {
         if ($w > 0) {
           try { if (mkt_kb_schedule_member()) mkt_log("workspace $w: kb_refresh queued"); }
           catch (Throwable $e) { mkt_log("workspace $w: kb schedule failed: " . mkt_err($e)); }
+          try { if (pub_sweep($sweep)) mkt_log("workspace $w: stuck publish rows reaped"); }
+          catch (Throwable $e) { mkt_log("workspace $w: publish sweep failed: " . mkt_err($e)); }
+          try { if (mkt_social_schedule()) mkt_log("workspace $w: social_import queued"); }
+          catch (Throwable $e) { mkt_log("workspace $w: social schedule failed: " . mkt_err($e)); }
+          try { if (mkt_insights_schedule()) mkt_log("workspace $w: insights queued"); }
+          catch (Throwable $e) { mkt_log("workspace $w: insights schedule failed: " . mkt_err($e)); }
         }
         while ($n < $cap && empty($GLOBALS['MKT_STOP'])) {
           $job = job_claim();

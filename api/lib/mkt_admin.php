@@ -80,7 +80,9 @@ function mkt_pub_view(array $b): array {
   return ['id' => (int)$b['id'], 'version_id' => (int)$b['version_id'], 'target' => (string)$b['target'], 'status' => (string)$b['status'], 'note' => $note,
     'permalink' => (string)($b['permalink'] ?? ''), 'error' => (string)($b['error'] ?? ''), 'posted_at' => $b['posted_at'] === null ? null : (int)$b['posted_at'],
     'saved_fail' => str_starts_with($note, MKT_PUB_SAVED_FAIL), 'not_connected' => (string)$b['status'] === 'skipped' && pub_note_not_connected($note), 'maybe' => str_starts_with($note, MKT_PUB_MAYBE) || str_starts_with($note, MKT_PUB_INTERRUPTED),
-    'yt_private' => str_contains($note, MKT_PUB_YT_PRIVATE)];
+    'yt_private' => str_contains($note, MKT_PUB_YT_PRIVATE),
+    'likes' => ($b['likes'] ?? null) === null ? null : (int)$b['likes'], 'comments' => ($b['comments'] ?? null) === null ? null : (int)$b['comments'],
+    'views' => ($b['views'] ?? null) === null ? null : (int)$b['views'], 'reach' => ($b['reach'] ?? null) === null ? null : (int)$b['reach']];
 }
 
 function mkt_campaign(int $id): array {
@@ -160,7 +162,9 @@ function mkt_jobs_list(string $status = 'failed'): array {
 const MKT_SETTING_DEFAULTS = ['owner_emails' => '', 'budget_inr_month' => '3000', 'usd_inr' => '85', 'text_provider' => 'claude', 'image_provider' => 'openai', 'voice_provider' => 'openai',
   'claude_model' => 'claude-opus-5-5', 'gemini_model' => 'gemini-2.5-flash', 'openai_image_model' => 'gpt-image-1', 'gemini_image_model' => 'gemini-2.5-flash-image',
   'openai_tts_model' => 'gpt-4o-mini-tts', 'gemini_tts_model' => 'gemini-2.5-flash-preview-tts', 'brand_line' => 'thesunny.in - business software by Sunny Kumar',
-  'contact_line' => 'thesunny.in', 'default_lang' => 'en', 'src_site' => '1', 'src_social' => '1', 'src_manual' => '1'];
+  'contact_line' => 'thesunny.in', 'default_lang' => 'en', 'src_site' => '1', 'src_social' => '1', 'src_manual' => '1',
+  // platform-wide knobs (workspace 0; members read them through mkt_platform_setting)
+  'mkt_meta_review' => 'pending', 'mkt_google_review' => 'pending', 'mkt_yt_units_day' => '10000', 'mkt_yt_owner_share' => '3', 'mkt_meta_insight_scopes' => '0'];
 const MKT_SECRETS = ['anthropic_key', 'openai_key', 'gemini_key'];
 
 // Secrets are write-only: only *_set booleans leave the server.
@@ -211,6 +215,23 @@ function mkt_settings_save(array $in): array {
     if ($v === true || $v === 1 || $v === '1') $w[$k] = '1';
     elseif ($v === false || $v === 0 || $v === '0') $w[$k] = '0';
     else return mkt_admin_fail("$k must be 1 or 0.");
+  }
+  foreach (['mkt_meta_review', 'mkt_google_review'] as $k) {
+    if (!$has($k)) continue;
+    if (!is_string($in[$k]) || !in_array($in[$k], ['pending', 'approved'], true)) return mkt_admin_fail("$k must be pending or approved.");
+    $w[$k] = $in[$k];
+  }
+  foreach (['mkt_yt_units_day' => [1000, 1000000], 'mkt_yt_owner_share' => [0, 6]] as $k => [$lo, $hi]) {
+    if (!$has($k)) continue;
+    $v = $in[$k];
+    if (!(is_int($v) || (is_string($v) && preg_match('/^\d{1,7}$/', $v))) || (int)$v < $lo || (int)$v > $hi) return mkt_admin_fail("$k must be a whole number from $lo to $hi.");
+    $w[$k] = (string)(int)$v;
+  }
+  if ($has('mkt_meta_insight_scopes')) {
+    $v = $in['mkt_meta_insight_scopes'];
+    if ($v === true || $v === 1 || $v === '1') $w['mkt_meta_insight_scopes'] = '1';
+    elseif ($v === false || $v === 0 || $v === '0') $w['mkt_meta_insight_scopes'] = '0';
+    else return mkt_admin_fail('mkt_meta_insight_scopes must be 1 or 0.');
   }
   foreach (['brand_line', 'contact_line'] as $k) if ($has($k)) $w[$k] = $str($k, 200);
   $secrets = [];
@@ -411,6 +432,7 @@ function mkt_open_get_routes(): array {
     '/api/mkt/oauth/google/start' => fn() => mkt_oauth_start_route('google'),
     '/api/mkt/oauth/meta/callback' => fn() => mkt_oauth_callback_route('meta'),
     '/api/mkt/oauth/google/callback' => fn() => mkt_oauth_callback_route('google'),
+    '/api/mkt/deletion-status' => fn() => mkt_deletion_status_route(),
   ];
 }
 

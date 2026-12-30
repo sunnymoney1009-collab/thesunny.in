@@ -166,7 +166,9 @@ function mkt_member_get_routes(): array {
     '/api/mkt/my/mydata' => mkt_member_route('mkt_member_mydata_list', false),
     '/api/mkt/my/mydata-file' => mkt_member_route('mkt_member_mydata_file', false),
     '/api/mkt/my/campaigns' => mkt_member_route('mkt_member_campaigns', false), '/api/mkt/my/campaign' => mkt_member_route('mkt_member_campaign', false),
+    '/api/mkt/my/report' => mkt_member_route('mkt_member_report', false),
     '/api/mkt/my/pack' => mkt_member_route('mkt_member_pack', false),
+    '/api/mkt/my/connections' => mkt_member_route('mkt_member_connections', false),
   ];
 }
 function mkt_member_credits_order(array $g): array {
@@ -197,13 +199,16 @@ function mkt_member_credits_verify(array $g): array {
 
 function mkt_member_post_routes(): array {
   return ['/api/mkt/my/campaign-new' => mkt_member_route('mkt_member_campaign_new', true), '/api/mkt/my/decide' => mkt_member_route('mkt_member_decide', true),
-    '/api/mkt/my/job-retry' => mkt_member_route('mkt_member_job_retry', true),
+    '/api/mkt/my/job-retry' => mkt_member_route('mkt_member_job_retry', true), '/api/mkt/my/pub-retry' => mkt_member_route('mkt_member_pub_retry', true),
+    '/api/mkt/my/pub-cancel' => mkt_member_route('mkt_member_pub_cancel', true),
     '/api/mkt/my/onboard' => mkt_member_route('mkt_member_onboard', true, false), '/api/mkt/my/brand' => mkt_member_route('mkt_member_brand_save', true),
     '/api/mkt/my/website-add' => mkt_member_route('mkt_member_site_add', true), '/api/mkt/my/website-verify' => mkt_member_route('mkt_member_site_verify', true),
     '/api/mkt/my/website-delete' => mkt_member_route('mkt_member_site_delete', true),
     '/api/mkt/my/kb-refresh' => mkt_member_route('mkt_member_kb_refresh', true),
     '/api/mkt/my/mydata-note' => mkt_member_route('mkt_member_mydata_note', true), '/api/mkt/my/mydata-note-delete' => mkt_member_route('mkt_member_mydata_note_delete', true),
     '/api/mkt/my/mydata-upload' => mkt_member_route('mkt_member_mydata_upload', true), '/api/mkt/my/mydata-file-delete' => mkt_member_route('mkt_member_mydata_file_delete', true),
+    '/api/mkt/my/oauth-start' => mkt_member_route('mkt_member_oauth_start', true), '/api/mkt/my/disconnect' => mkt_member_route('mkt_member_disconnect', true),
+    '/api/mkt/my/meta-page' => mkt_member_route('mkt_member_meta_page', true),
     '/api/mkt/my/credits-order' => mkt_member_route('mkt_member_credits_order', true, true, false), '/api/mkt/my/credits-verify' => mkt_member_route('mkt_member_credits_verify', true, true, false)];
 }
 
@@ -274,6 +279,27 @@ function mkt_member_campaign(array $g): array {
   return $r + ['stopped' => mkt_member_stopped((int)$r['campaign']['id'])];
 }
 
+// GET report?month=YYYY-MM (default: this IST month): numbers of the rows posted in that month. Pro and Business plans only.
+function mkt_member_report(array $g): array {
+  if (!mkt_user_limits((int)$g['user']['id'])['mkt_analytics'])
+    json_out(['ok' => false, 'need' => 'plan', 'msg' => 'Monthly reports come with the Pro and Business plans.'], 403);
+  $tz = new DateTimeZone('Asia/Kolkata');
+  $month = (string)($_GET['month'] ?? '');
+  $from = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) ? DateTimeImmutable::createFromFormat('!Y-m', $month, $tz) : false;
+  if (!$from) { $from = (new DateTimeImmutable('@' . now()))->setTimezone($tz)->modify('first day of this month')->setTime(0, 0); $month = $from->format('Y-m'); }
+  $st = mkt_db()->prepare("SELECT target, COUNT(*) n, SUM(likes) l, SUM(comments) c, SUM(views) v, SUM(reach) r FROM publications WHERE status = 'posted' AND posted_at >= ? AND posted_at < ? GROUP BY target");
+  $st->execute([$from->getTimestamp(), $from->modify('+1 month')->getTimestamp()]);
+  $zero = fn() => ['posted' => 0, 'likes' => 0, 'comments' => 0, 'views' => 0, 'reach' => 0];
+  $by = ['facebook' => $zero(), 'instagram' => $zero(), 'youtube' => $zero()]; $tot = $zero();
+  foreach ($st->fetchAll() as $r) {
+    $t = (string)$r['target'];
+    $pf = str_starts_with($t, 'fb_') ? 'facebook' : (str_starts_with($t, 'ig_') ? 'instagram' : (str_starts_with($t, 'yt_') ? 'youtube' : null));
+    if ($pf === null) continue;
+    foreach (['posted' => 'n', 'likes' => 'l', 'comments' => 'c', 'views' => 'v', 'reach' => 'r'] as $k => $col) { $by[$pf][$k] += (int)$r[$col]; $tot[$k] += (int)$r[$col]; }
+  }
+  return ['ok' => true, 'month' => $month, 'totals' => $tot, 'by_platform' => $by];
+}
+
 function mkt_member_pack(array $g) { return mkt_pack((int)($_GET['version'] ?? 0)); }
 
 function mkt_member_campaign_new(array $g): array {
@@ -308,7 +334,28 @@ function mkt_member_decide(array $g): array {
 
 function mkt_member_job_retry(array $g): array {
   $id = (int)(body()['id'] ?? 0);
-  $kinds = "'" . implode("','", MKT_MEMBER_JOB_KINDS) . "'";
+  // a publish job is retried through its row (pub-retry): re-running a stopped job would only charge for a no-op
+  $kinds = "'" . implode("','", array_diff(MKT_MEMBER_JOB_KINDS, ['publish'])) . "'";
   if (!mkt_row("SELECT id FROM jobs WHERE id = ? AND status = 'failed' AND kind IN ($kinds)", [$id])) json_out(['ok' => false, 'msg' => 'Job not found.'], 404);
   return mkt_job_retry($id);
+}
+
+// POST pub-retry {id}: a failed row, or one skipped "not connected", goes back to queued. The id is looked up only in
+// the guard's workspace; 404 when it is not there, 409 when the row is not retryable.
+function mkt_member_pub_retry(array $g): array {
+  $id = (int)(body()['id'] ?? 0);
+  if (!mkt_row('SELECT id FROM publications WHERE id = ?', [$id])) json_out(['ok' => false, 'msg' => 'Post not found.'], 404);
+  $r = pub_retry($id);
+  if (!$r['ok']) json_out(['ok' => false, 'msg' => $r['msg']], 409);
+  return $r;
+}
+
+// POST pub-cancel {id}: a queued row becomes cancelled. The id is looked up only in the guard's workspace; 404 when it
+// is not there, 409 when the row is no longer waiting.
+function mkt_member_pub_cancel(array $g): array {
+  $id = (int)(body()['id'] ?? 0);
+  if (!mkt_row('SELECT id FROM publications WHERE id = ?', [$id])) json_out(['ok' => false, 'msg' => 'Post not found.'], 404);
+  $r = pub_cancel($id);
+  if (!$r['ok']) json_out(['ok' => false, 'msg' => $r['msg']], 409);
+  return $r;
 }

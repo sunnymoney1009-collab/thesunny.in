@@ -44,6 +44,16 @@ SQL);
   migrate_accounts($db);
   migrate_sso($db);
   migrate_credits($db);
+  migrate_mkt_oauth($db);
+}
+
+// M5: member OAuth state (single-use, bound to workspace + member session) and the Meta user -> workspace map. Additive only.
+function migrate_mkt_oauth(PDO $db): void {
+  $db->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS mkt_oauth_states (hash TEXT PRIMARY KEY, w INTEGER NOT NULL, user_id INTEGER NOT NULL, p TEXT NOT NULL, sid_hash TEXT NOT NULL, exp INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mkt_meta_users (fb_user_id TEXT NOT NULL, w INTEGER NOT NULL, PRIMARY KEY (fb_user_id, w));
+CREATE TABLE IF NOT EXISTS mkt_deletions (code TEXT PRIMARY KEY, at INTEGER NOT NULL, workspaces INTEGER NOT NULL, status TEXT NOT NULL);
+SQL);
 }
 
 // M3: marketing plan limits, credit ledger and credit orders. Additive only.
@@ -60,6 +70,7 @@ CREATE TABLE IF NOT EXISTS credit_ledger (id INTEGER PRIMARY KEY, user_id INTEGE
   real_inr REAL NOT NULL DEFAULT 0, ws INTEGER, at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS credit_ledger_ref ON credit_ledger (ref, bucket) WHERE ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS credit_ledger_user_at ON credit_ledger (user_id, at);
+CREATE TABLE IF NOT EXISTS mkt_quota (day_pt TEXT NOT NULL, w INTEGER NOT NULL, units INTEGER NOT NULL DEFAULT 0, uploads INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day_pt, w));
 CREATE TABLE IF NOT EXISTS credit_orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, credits INTEGER NOT NULL, amount_paise INTEGER NOT NULL,
   ref TEXT NOT NULL UNIQUE, pay_id TEXT, status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid')),
   created_at INTEGER NOT NULL, paid_at INTEGER);

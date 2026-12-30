@@ -51,9 +51,13 @@ while (!$GLOBALS['MKT_STOP']) {
   catch (Throwable $e) { mkt_log('kb schedule failed: ' . mkt_err($e)); }
   try { if (mkt_social_schedule()) mkt_log('social_import queued'); }
   catch (Throwable $e) { mkt_log('social schedule failed: ' . mkt_err($e)); }
-  try { $due = time() - $lastSweep >= 300; if ($due) $lastSweep = time(); if (pub_sweep($due)) mkt_log('stuck publish rows reaped'); }
+  try { if (mkt_insights_schedule()) mkt_log('insights queued'); }
+  catch (Throwable $e) { mkt_log('insights schedule failed: ' . mkt_err($e)); }
+  $due = time() - $lastSweep >= 300; if ($due) $lastSweep = time();
+  try { if (pub_sweep($due)) mkt_log('stuck publish rows reaped'); }
   catch (Throwable $e) { mkt_log('publish sweep failed: ' . mkt_err($e)); }
-  $worked = mkt_worker_round(); // owner first, then every active member workspace; ends on workspace 0
+  // owner first, then every active member workspace (with its own publish sweep and social schedule); ends on workspace 0
+  $worked = mkt_worker_round(sweep: $due);
   try { mkt_worker_beat(false); } catch (Throwable $e) { mkt_log('heartbeat failed: ' . mkt_err($e)); }
   if (!$worked && !$GLOBALS['MKT_STOP']) sleep(MKT_IDLE_SLEEP); // a signal cuts the sleep short
 }

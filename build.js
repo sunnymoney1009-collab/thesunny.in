@@ -7,7 +7,7 @@ const V = '21';
 const GA_ID = 'G-162KZDJS7N';
 // Google Tag Manager container (GA4 tags are configured inside GTM). Loads only after consent.
 const GTM_ID = 'GTM-KFWW5RKV';
-const LEGAL = [['privacy', 'Privacy Policy'], ['terms', 'Terms of Use']];
+const LEGAL = [['privacy', 'Privacy Policy'], ['terms', 'Terms of Use'], ['data-deletion', 'Delete your data']];
 const NAV = [['index', 'HOME'], ['about', 'ABOUT ME'], ['services', 'SERVICES'], ['projects', 'ALL PROJECTS'], ['desk', 'MY DASHBOARD'], ['experience', 'EXPERIENCE'], ['blog/', 'BLOG'], ['contact', 'CONTACT']];
 const pageHref = p => p === 'index' ? '/' : p === 'blog/' ? '/blog/' : '/' + p + '.html';
 const OWNER = 'I.T. Professional | Infrastructure &amp; Full-Stack Developer';
@@ -378,7 +378,7 @@ pages['marketing-agent/index'] = head('Marketing agent — thesunny.in', 'Owner 
   <div class="glass panel admin-panel" id="mkt-panel"></div>
  </div>
  <p id="mkt-login" class="glass panel" hidden>Please <a href="/admin.html">log in to the owner admin</a> first, then open this page again.</p>
- <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.8" defer></script>\n<script src="/js/account.js');
+ <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.10" defer></script>\n<script src="/js/account.js');
 // media URLs are capability URLs: no analytics and no referrer
 pages['marketing-agent/index'] = pages['marketing-agent/index'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
 pages['marketing-agent/dashboard/index'] = head('AI Marketing Agent — thesunny.in', 'Your AI marketing dashboard.', 'marketing-agent/dashboard/index', '<meta name="robots" content="noindex, nofollow">\n') + acct('Marketing agent', 'AI Marketing Agent', `
@@ -388,11 +388,12 @@ pages['marketing-agent/dashboard/index'] = head('AI Marketing Agent — thesunny
   <div class="glass panel admin-panel" id="mkt-panel"></div>
  </div>
  <p id="mkt-login" class="glass panel" hidden>Please <a href="/login.html">log in</a> first, then open this page again.</p>
- <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.8" defer></script>\n<script src="/js/account.js');
+ <noscript><p>This dashboard needs JavaScript.</p></noscript>`, false) + foot.replace('<script src="/js/account.js', '<script src="/js/mkt.js?v=' + V + '.10" defer></script>\n<script src="/js/account.js');
 pages['marketing-agent/dashboard/index'] = pages['marketing-agent/dashboard/index'].replace(/ data-ga="[^"]*"| data-gtm="[^"]*"/g, '').replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">');
-const legal = (h1, intro, body) => `${pageHero(h1, intro)}
-<section class="section section-tight"><div class="wrap"><article class="glass panel prose legal"><p><small>Last updated: 20 December 2026 (accounts, plans &amp; online payment added)</small></p>${body}</article></div></section>`;
-pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', `
+// updated: the page's own "Last updated" text (date, with an optional note of what changed)
+const legal = (h1, intro, updated, body) => `${pageHero(h1, intro)}
+<section class="section section-tight"><div class="wrap"><article class="glass panel prose legal"><p><small>Last updated: ${updated}</small></p>${body}</article></div></section>`;
+pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesunny.in handles your data: contact letters, cookies, Google Analytics (only with consent) and your rights.', 'privacy') + legal('Privacy Policy', 'Your data, kept simple', '30 December 2026 (AI Marketing Agent and social accounts added)', `
  <p>This website, <b>thesunny.in</b>, is run by Sunny Kumar (&ldquo;I&rdquo;, &ldquo;me&rdquo;). I collect as little personal data as possible. This page explains what is collected and why.</p>
  <h2>1. When you write me a letter</h2>
  <p>The contact form asks for your name, email, optional phone number, a topic and your message. This is sent by email to <a href="mailto:info@thesunny.in">info@thesunny.in</a> only so that I can reply to you. Your IP address and the time are added to the email to help stop spam.</p>
@@ -411,9 +412,26 @@ pages.privacy = head('Privacy Policy — Sunny Kumar | thesunny.in', 'How thesun
  <ul><li><b>Google Tag Manager &amp; Google Analytics</b> (Google LLC) &mdash; only with your consent. <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">Google&rsquo;s privacy policy</a>.</li><li>No advertising networks, no social-media trackers.</li></ul>
  <h2>5. Your rights</h2>
  <p>Under India&rsquo;s Digital Personal Data Protection Act, 2023 (and GDPR where it applies) you may ask to see, correct or delete the data I hold about you, or withdraw consent. Email <a href="mailto:info@thesunny.in">info@thesunny.in</a> and I will reply within 30 days.</p>
+ <h2>5b. AI Marketing Agent and your social accounts</h2>
+ <p>If you connect a Facebook Page, an Instagram account or a YouTube channel to the AI Marketing Agent, this is what happens to your data.</p>
+ <ul><li><b>What it reads and stores:</b> the account name and picture of your Page, Instagram account or YouTube channel; the access tokens that let me post for you (stored encrypted); the captions and counts of your past posts, used to learn your style; and the likes, comments, views and reach of the items posted through the agent.</li>
+ <li><b>Why:</b> only to post the pieces you approve and to show you the results.</li>
+ <li><b>Nothing is sold or shared.</b> The AI providers that help write your posts receive only the text needed to write them.</li>
+ <li><b>How to remove access:</b> press <b>Disconnect</b> on the dashboard; or in Facebook go to Settings &rsaquo; Business Integrations and remove thesunny.in; or in your Google Account go to Security &rsaquo; Third-party access and remove thesunny.in. Disconnecting stops all posting at once.</li>
+ <li><b>Deleting your data:</b> see <a href="/data-deletion.html">how to delete your data</a>.</li></ul>
+ <p>thesunny.in's use and transfer of information received from Google APIs to any other app will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
  <h2>6. Changes</h2>
  <p>If this policy changes, the new version will be posted here with a new date.</p>`) + foot;
-pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use for thesunny.in: website content, the contact form, free trial demos, quotations and limits of liability.', 'terms') + legal('Terms of Use', 'The fine print, in plain words', `
+pages['data-deletion'] = head('Delete your data — Sunny Kumar | thesunny.in', 'How to erase the marketing data thesunny.in holds for you, including what happens when you remove thesunny.in from Facebook.', 'data-deletion') + legal('Delete your data', 'How to have your marketing data erased', '30 December 2026', `
+ <h2>Erase your marketing data</h2>
+ <ul><li><b>Disconnect your accounts.</b> On the AI Marketing Agent dashboard press <b>Disconnect</b> next to Facebook/Instagram or YouTube. The saved access tokens are erased and nothing more is posted.</li>
+ <li><b>Delete your files.</b> In <b>My Data</b> on the dashboard, delete any file or note you uploaded.</li>
+ <li><b>Delete everything.</b> To remove your whole marketing workspace, write to <a href="mailto:info@thesunny.in">info@thesunny.in</a> from your account email. I will reply within 30 days.</li></ul>
+ <h2>If you remove thesunny.in from Facebook</h2>
+ <p>When you remove thesunny.in in Facebook (Settings &rsaquo; Business Integrations), Facebook tells me and I erase the Facebook and Instagram connection, its tokens and the posts I read from those accounts. You get a confirmation code, which you can check below. Your other data stays until you delete it as above. See also the <a href="/privacy.html">Privacy Policy</a>.</p>
+ <h2>Check a deletion request</h2>
+ <div class="glass panel" id="del-status" role="status" aria-live="polite"><p>Open this page from the link Facebook gave you to see your request here.</p></div>`) + foot.replace('<script src="/js/account.js', '<script src="/js/deletion.js?v=' + V + '.2" defer></script>\n<script src="/js/account.js');
+pages.terms = head('Terms of Use — Sunny Kumar | thesunny.in', 'Terms of use for thesunny.in: website content, the contact form, free trial demos, quotations and limits of liability.', 'terms') + legal('Terms of Use', 'The fine print, in plain words', '20 December 2026 (accounts, plans &amp; online payment added)', `
  <p>By using <b>thesunny.in</b> you agree to these terms. If you do not agree, please do not use the site.</p>
  <h2>1. About this site</h2>
  <p>This is the personal portfolio of Sunny Kumar, an I.T. professional. It describes services and past work. Project descriptions are kept general and client names are not disclosed.</p>

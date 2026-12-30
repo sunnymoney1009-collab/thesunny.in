@@ -79,13 +79,16 @@
     else if (b.note && b.yt_private) row.append(noteBox(h('strong', {}, b.note), '#f59e0b', 'rgba(245,158,11,.28)'));
     else if (b.note) row.append(noteBox(b.note, b.status === 'failed' ? '#ef4444' : '#f59e0b', b.status === 'failed' ? 'rgba(239,68,68,.14)' : 'rgba(245,158,11,.18)'));
     if (b.status === 'failed' && b.error && !b.saved_fail) row.append(h('small', {}, 'Error: ' + b.error));
+    const nums = [['Likes', b.likes], ['Comments', b.comments], ['Views', b.views], ['Reach', b.reach]].filter(([, v]) => v != null);
+    if (b.status === 'posted' && nums.length) row.append(h('div', {}, nums.map(([l, v]) => h('span', { class: 'chip', style: 'margin-right:8px' }, l + ': ' + v))));
     const acts = h('div', { class: 'btn-row' });
-    if (b.status === 'skipped' && b.not_connected) row.append(h('small', {}, 'Connect the account in Settings first'));
-    if ((b.status === 'failed' && !b.saved_fail) || (b.status === 'skipped' && b.not_connected)) acts.append(button('Retry', async () => {
-      if (b.maybe && !confirm('This may already be posted. Check your Page/channel first. Post again?')) return;
+    if (b.status === 'skipped' && b.not_connected) row.append(h('small', {}, member ? 'Connect the account in the Connections tab first' : 'Connect the account in Settings first'));
+    const abtn = member ? wbtn : button;
+    if ((b.status === 'failed' && !b.saved_fail) || (b.status === 'skipped' && b.not_connected)) acts.append(abtn('Retry', async () => {
+      if ((b.maybe || /^May have posted/.test(b.note || '')) && !confirm('This may already be posted. Check your Page/channel first. Post again?')) return;
       const r = await api('pub-retry', { id: b.id }); say(r.ok ? 'Queued again.' : r.msg, r.ok); if (r.ok) reload();
     }));
-    if (b.status === 'queued') acts.append(button('Cancel', async () => {
+    if (b.status === 'queued') acts.append(abtn('Cancel', async () => {
       if (!confirm('Cancel this post? It will not be posted.')) return;
       const r = await api('pub-cancel', { id: b.id }); say(r.ok ? 'Cancelled.' : r.msg, r.ok); if (r.ok) reload();
     }));
@@ -160,7 +163,7 @@
     clear(panel);
     if (!j.ok) { panel.append(h('p', {}, j.msg || 'Could not load the campaign.')); return; }
     const c = j.campaign;
-    panel.append(button('← Back', back), h('h2', {}, c.name + ' (#' + c.id + ')'),
+    put(panel, button('← Back', back), h('h2', {}, c.name + ' (#' + c.id + ')'),
       h('p', {}, 'Status: ' + c.status, publishChip(c.publish_status), ' · language: ' + c.language + ' · platforms: ' + (c.platforms || '—') + (member ? '' : ' · AI spend: $' + Number(c.budget_used).toFixed(2))),
       c.objective ? h('p', {}, 'Objective: ' + c.objective) : null);
     const reload = () => showCampaign(id, back);
@@ -204,6 +207,9 @@
     exchange_failed: 'The provider did not accept the login. Check the App ID and secret, then try again.', no_pages: 'No Facebook Page was found on that account.',
     no_refresh_token: "Google did not give a refresh token. Remove this app's access in your Google account and connect again.", no_channel: 'No YouTube channel was found on that Google account.',
     denied: 'You cancelled the connection, or the provider refused it.', login: 'Please sign in to the dashboard first, then connect again.' };
+  const MEMBER_CONNECT_ERRORS = { ...CONNECT_ERRORS, no_credentials: 'This connection is not set up yet. Please try again later.',
+    exchange_failed: 'The provider did not accept the login. Please try again.', read_only: 'Your plan is read-only right now, so accounts cannot be connected.',
+    limit: 'Your plan has reached its number of connected accounts. Disconnect one, or upgrade your plan, then try again.' };
   const REDIRECTS = ['https://thesunny.in/api/mkt/oauth/meta/callback', 'https://thesunny.in/api/mkt/oauth/google/callback'];
   const connectionsCard = (c, reload) => {
     const noEnter = i => { i.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); }); return i; };
@@ -222,8 +228,12 @@
       return h('div', { style: 'margin:8px 0' }, h('span', { class: 'chip', style: 'margin-right:8px;border-color:' + (x.connected ? '#22c55e' : '#94a3b8') }, x.connected ? 'Connected' : 'Not connected'),
         x.connected ? text : null,
         x.connected && x.last_ok ? h('div', {}, h('small', {}, 'Last post ok ' + fmt(x.last_ok))) : null,
-        x.last_error ? h('div', { style: 'color:#ef4444' }, h('small', {}, 'Last error: ' + x.last_error)) : null);
+        x.last_error ? h('div', { style: 'color:#ef4444' }, h('small', {}, 'Last error: ' + x.last_error)) : null,
+        x.connected && picture(x) ? h('img', { src: picture(x), alt: '', loading: 'lazy', style: 'width:32px;height:32px;border-radius:50%;margin-top:4px' }) : null,
+        x.connected && x.ids && x.ids.expires_at > 0 ? h('div', {}, h('small', {}, 'Login renews by ' + fmt(x.ids.expires_at))) : null,
+        x.connected && x.ids && Array.isArray(x.ids.granted) && x.ids.granted.length ? h('div', {}, h('small', {}, 'Permissions: ' + x.ids.granted.join(', '))) : null);
     };
+    const picture = x => safeLink((x.ids || {}).picture);
     const save = async data => { const r = await api('connection-save', data); say(r.ok ? 'Saved.' : r.msg, r.ok); if (r.ok) reload(); };
     const disconnect = p => button('Disconnect…', async () => {
       if (!confirm('Disconnect ' + (p === 'meta' ? 'Facebook / Instagram' : 'YouTube') + '? Nothing more will be posted there until you connect again.')) return;
@@ -251,6 +261,51 @@
       status('google', ' Channel ' + ((c.google.ids || {}).channel_title || c.google.label || '—')),
       h('p', {}, h('small', {}, "YouTube: set the OAuth consent screen to 'In production', otherwise the connection stops after 7 days.")));
   };
+
+  // ---------- member connections ----------
+  const PLATFORMS = [['meta', 'Facebook & Instagram'], ['google', 'YouTube']];
+  const SCOPE_LABELS = { pages_show_list: 'See your Pages', pages_read_engagement: 'Read Page engagement', pages_manage_posts: 'Post to your Page', instagram_basic: 'Read your Instagram account',
+    instagram_content_publish: 'Post to Instagram', business_management: 'Business access', read_insights: 'Read Page insights', instagram_manage_insights: 'Read Instagram insights' };
+  const scopeName = x => SCOPE_LABELS[x] || String(x).split('/').pop();
+  const memberConnCard = (p, label, x, reload) => {
+    const pending = x.review === 'pending', reconnect = x.connected;
+    const picture = safeLink(x.picture);
+    const start = async () => {
+      const r = await api('oauth-start', { p });
+      if (r.ok && r.url) { location.href = r.url; return; }
+      say(r.msg || 'Could not start the connection.', false);
+    };
+    const expiry = x.connected ? (x.expires_at > 0 ? 'Login renews by ' + fmt(x.expires_at) : 'Does not expire') : null;
+    const perms = !x.connected ? [] : [...(x.granted || []).map(g => '✓ ' + scopeName(g)), ...(x.missing || []).map(g => '✗ ' + scopeName(g))];
+    const pages = Array.isArray(x.pages) ? x.pages : [];
+    let pageSel = null;
+    if (p === 'meta' && pages.length > 1) { pageSel = h('select', { name: 'page_id', disabled: readOnly }, pages.map(pg => h('option', { value: pg.id }, pg.name || pg.id))); pageSel.value = x.page_id || ''; }
+    const connectBtn = wbtn(reconnect ? 'Reconnect' : 'Connect', start, 'btn btn-primary');
+    if (pending) connectBtn.disabled = true;
+    const card = h('div', { class: 'glass panel', style: 'margin:16px 0' }, h('h3', { style: 'margin-top:0' }, label),
+      h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' },
+        picture ? h('img', { src: picture, alt: '', loading: 'lazy', style: 'width:48px;height:48px;border-radius:50%' }) : null,
+        h('span', { class: 'chip', style: 'border-color:' + (x.connected ? '#22c55e' : '#94a3b8') }, x.connected ? 'Connected' : 'Not connected'),
+        x.connected && x.label ? h('strong', {}, x.label) : null),
+      expiry ? h('p', {}, h('small', {}, expiry)) : null,
+      x.last_error ? h('p', { style: 'color:#ef4444' }, h('small', {}, 'Last error: ' + x.last_error)) : null,
+      perms.length ? h('ul', { style: 'list-style:none;padding:0' }, perms.map(t => h('li', { style: 'color:' + (t.startsWith('✓') ? '#22c55e' : '#ef4444') }, t))) : null,
+      pending ? noteBox(MKT_REVIEW_PENDING_TEXT[p], '#f59e0b', 'rgba(245,158,11,.18)') : null,
+      !x.app_ready && !pending ? h('p', {}, h('small', {}, 'This connection is not set up yet. Please try again later.')) : null,
+      pageSel ? h('div', {}, field('Page to post to', pageSel), wbtn('Use this Page', async () => {
+        const r = await api('meta-page', { page_id: pageSel.value }); say(r.ok ? 'Page saved.' : (r.msg || 'Failed.'), r.ok); if (r.ok) reload();
+      })) : null,
+      h('div', { class: 'btn-row' },
+        connectBtn,
+        x.connected ? wbtn('Disconnect…', async () => {
+          if (!confirm('Disconnect ' + label + '? Nothing more will be posted there until you connect again.')) return;
+          const r = await api('disconnect', { p }); say(r.ok ? 'Disconnected.' : (r.msg || 'Failed.'), r.ok); if (r.ok) reload();
+        }) : null));
+    return card;
+  };
+  const MKT_REVIEW_PENDING_TEXT = {
+    meta: 'Posting to your own Facebook and Instagram opens after Meta approves thesunny.in. Until then, approved pieces are ready to post by hand.',
+    google: 'Posting to your own YouTube opens after Google approves thesunny.in. Until then, approved pieces are ready to post by hand.' };
 
   // ---------- tabs ----------
   const tabs = {
@@ -340,6 +395,7 @@
       const text = (k, label, type) => { const i = h('input', { type: type || 'text', name: k, style: 'width:100%' }); i.value = s[k] ?? ''; inputs[k] = i; return field(label, i); };
       const sel = (k, label, opts) => { const e = h('select', { name: k }, opts.map(o => h('option', { value: o }, o))); e.value = s[k]; inputs[k] = e; return field(label, e); };
       const check = (k, label) => { const i = h('input', { type: 'checkbox', name: k, checked: s[k] !== '0' }); inputs[k] = i; return h('label', { style: 'display:block;margin:6px 0' }, i, ' ' + label); };
+      const check1 = (k, label) => { const i = h('input', { type: 'checkbox', name: k, checked: s[k] === '1' }); inputs[k] = i; return h('label', { style: 'display:block;margin:6px 0' }, i, ' ' + label); };
       const secret = (k, label) => { const i = h('input', { type: 'password', name: k, autocomplete: 'off', placeholder: s[k + '_set'] ? 'Saved — type a new key to replace it' : 'Not set', style: 'width:100%' }); inputs[k] = i; return field(label, i); };
       const form = h('form', { novalidate: true },
         text('owner_emails', 'Owner email addresses (comma separated, 1 to 5)'),
@@ -351,6 +407,10 @@
         h('h3', {}, 'Content sources'), h('p', {}, h('small', {}, 'What the agent may read when it plans a campaign. A command mail can narrow this for one campaign.')),
         check('src_site', 'Website'), check('src_social', 'Old posts (style only)'), check('src_manual', 'My Data'),
         cj.ok ? connectionsCard(cj, () => tabs.settings[1]()) : h('p', {}, cj.msg || 'Could not load connections.'),
+        h('h3', {}, 'Platform (all customers)'), h('p', {}, h('small', {}, 'These apply to every customer workspace. Keep the review flags on pending until Meta and Google approve the apps.')),
+        sel('mkt_meta_review', 'Meta review (pending or approved)', ['pending', 'approved']), sel('mkt_google_review', 'Google review (pending or approved)', ['pending', 'approved']),
+        text('mkt_yt_units_day', 'YouTube daily units (1000 to 1000000)', 'number'), text('mkt_yt_owner_share', 'Uploads a day kept for the owner (0 to 6)', 'number'),
+        check1('mkt_meta_insight_scopes', 'Ask for Meta insight permissions (only after Meta approves them)'),
         h('h3', {}, 'API keys (write-only)'), secret('anthropic_key', 'Anthropic key'), secret('openai_key', 'OpenAI key'), secret('gemini_key', 'Gemini key'),
         h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save settings'));
       form.addEventListener('submit', async e => {
@@ -387,6 +447,22 @@
     const st = { trial: 'Free trial', active: 'Active', expired: 'Expired', none: 'No plan', revoked: 'Revoked' }[a.state] || String(a.state || '—');
     return a.days_left != null && (a.state === 'trial' || a.state === 'active') ? st + ', ' + a.days_left + ' days left' : st;
   };
+  const lastMonths = () => { const d = new Date(Date.now() + 19800000), o = []; for (let i = 0; i < 6; i++) { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)); o.push(t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0')); } return o; };
+  const monthName = ym => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+ym.slice(5) - 1] + ' ' + ym.slice(0, 4);
+  const drawReport = async (box, month) => {
+    const r = await api('report' + (month ? '?month=' + encodeURIComponent(month) : '')); clear(box);
+    const months = lastMonths(), shown = r.ok && /^\d{4}-\d{2}$/.test(r.month || '') ? r.month : months[0];
+    box.append(h('h3', { style: 'margin-top:0' }, shown === months[0] ? 'Results this month' : 'Results for ' + monthName(shown)));
+    if (r.ok) {
+      const t = r.totals || {};
+      if (!months.includes(shown)) months.push(shown);
+      const sel = h('select', { name: 'month' }, months.map(m => h('option', { value: m }, m))); sel.value = shown;
+      sel.addEventListener('change', () => drawReport(box, sel.value));
+      put(box, field('Month', sel), h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px' },
+        [['Posted', t.posted], ['Likes', t.likes], ['Comments', t.comments], ['Views', t.views], ['Reach', t.reach]].map(([l, v]) => tile(l + ': ' + (v ?? 0), ''))));
+    } else if (r.need === 'plan') put(box, h('p', {}, 'Monthly reports come with the Pro and Business plans.'), h('a', { href: '/plans.html', class: 'btn btn-ghost' }, 'See plans'));
+    else put(box, h('p', {}, r.msg || 'Could not load the report.'));
+  };
   const memberTabs = {
     overview: ['Overview', async () => {
       const j = await api('overview'); clear(panel);
@@ -404,6 +480,8 @@
           tile('Campaigns', String(j.campaigns ?? 0)), tile('Posts', String(j.posts ?? 0)), tile('Videos', String(j.videos ?? 0)),
           tile('Pending approval', String(j.pending ?? 0)), tile('Posted this month', String(j.posted_month ?? 0)),
           tile('Credits', String(j.credits), j.credits < 0 ? 'Buy credits to continue.' : null), tile('Plan', planText(j.access))));
+      const rep = h('div', { class: 'glass panel', style: 'margin:16px 0' }); panel.append(rep);
+      await drawReport(rep, '');
     }],
     campaigns: ['Campaigns', async () => {
       const j = await api('campaigns'); clear(panel);
@@ -597,6 +675,13 @@
       h('h3', {}, 'Recent activity'),
       table(['When', 'Change', 'Kind', 'Bucket', 'Usage', 'Note'], (j.ledger || []).map(l => [fmt(l.at), (l.delta > 0 ? '+' : '') + l.delta, l.kind || '', l.bucket || '', l.usage || '', l.note || ''])));
   }];
+  memberTabs2.connections = ['Connections', async () => {
+    const j = await api('connections'); clear(panel);
+    if (!j.ok) { panel.append(h('p', {}, j.msg || 'Could not load your connections.')); return; }
+    const lim = (j.meta || j.google || {}).limit || {};
+    put(panel, roNote(), h('p', {}, 'Connect your own accounts so approved pieces post there for you. Social accounts: ' + (lim.used ?? 0) + ' of ' + (lim.max ?? '—')));
+    for (const [p, label] of PLATFORMS) if (j[p]) panel.append(memberConnCard(p, label, j[p], () => memberTabs2.connections[1]()));
+  }];
   Object.assign(memberTabs, memberTabs2);
   const onboarding = () => {
     clear(tabsEl); clear(panel); app.hidden = false;
@@ -639,6 +724,14 @@
     const ov = await api('overview'); readOnly = !!(ov && ov.read_only);
     app.hidden = false;
     const hk = String(location.hash || '').replace(/^#/, '');
+    const cm = /^connections\?(connected|connect_error)=([a-z_]+)$/.exec(hk);
+    if (cm) {
+      select('connections');
+      history.replaceState(null, '', location.pathname + location.search + '#connections');
+      if (cm[1] === 'connected') say('Connected: ' + (cm[2] === 'google' ? 'YouTube' : cm[2] === 'meta' ? 'Facebook / Instagram' : 'your account') + '.', true);
+      else say(MEMBER_CONNECT_ERRORS[cm[2]] || 'The connection did not work. Please try again.', false);
+      return;
+    }
     select(Object.prototype.hasOwnProperty.call(active, hk) ? hk : 'overview');
   };
   if (member) { memberInit(); return; }

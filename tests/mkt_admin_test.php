@@ -27,7 +27,7 @@ function test_mktadm_routes_require_admin() {
   mktadm_setup();
   $n = 0;
   foreach (array_keys(routes()) as $k) {
-    if (strpos($k, ' /api/mkt/') === false || str_ends_with($k, '/api/mkt/act') || str_contains($k, '/api/mkt/oauth/')) continue; // oauth routes check the admin themselves (see mkt_connect_test)
+    if (strpos($k, ' /api/mkt/') === false || str_ends_with($k, '/api/mkt/act') || str_contains($k, '/api/mkt/oauth/') || $k === 'GET /api/mkt/deletion-status' || $k === 'POST /api/mkt/meta/data-deletion') continue; // oauth routes check the admin themselves (see mkt_connect_test); the deletion routes are open (see mkt_deletion_test)
     $n++; [$m, $p] = explode(' ', $k, 2);
     assert_eq(401, call('route', $m, $p)['_status'], "$k must need the owner session");
   }
@@ -53,7 +53,7 @@ function test_mktadm_get_routes_work_when_logged_in() {
 function test_mktadm_posts_audited() {
   $map = array_keys(mkt_post_routes()); $n = 0;
   foreach (array_keys(routes()) as $k) {
-    if (strpos($k, 'POST /api/mkt/') !== 0 || $k === 'POST /api/mkt/act' || strpos($k, 'POST /api/mkt/my/') === 0) continue;
+    if (strpos($k, 'POST /api/mkt/') !== 0 || $k === 'POST /api/mkt/act' || $k === 'POST /api/mkt/meta/data-deletion' || strpos($k, 'POST /api/mkt/my/') === 0) continue;
     $n++; assert_true(in_array(substr($k, 5), $map, true), "$k not in mkt_post_routes");
   }
   assert_eq(count($map), $n);

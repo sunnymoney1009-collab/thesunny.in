@@ -19,7 +19,7 @@ const YT_THUMB_MAX_BYTES = 2097152;
 /** Strips the token, the session URL, any other URL and secret-looking text from a message. */
 function yt_clean(string $s, string ...$secrets): string {
   foreach (array_merge($secrets, [mkt_secret_isset('google_refresh_token') ? mkt_secret_get('google_refresh_token') : '',
-    mkt_secret_isset('google_client_secret') ? mkt_secret_get('google_client_secret') : '']) as $x) if ($x !== '') $s = str_replace($x, '[redacted]', $s);
+    mkt_platform_secret_isset('google_client_secret') ? mkt_platform_secret('google_client_secret') : '']) as $x) if ($x !== '') $s = str_replace($x, '[redacted]', $s);
   $s = preg_replace('~https?://\S+~', '[url]', $s);
   return mb_substr(mkt_redact($s), 0, 300);
 }
@@ -39,8 +39,8 @@ function yt_access_token(): string {
   $key = $refresh === '' ? '' : sha1($refresh);
   $c = $GLOBALS['YT_TOKEN_CACHE'] ?? null;
   if ($key !== '' && is_array($c) && ($c['key'] ?? '') === $key && $c['exp'] - 60 > now() && $c['t'] !== '') return $c['t'];
-  $id = (string)mkt_setting('google_client_id', '');
-  $secret = mkt_secret_isset('google_client_secret') ? mkt_secret_get('google_client_secret') : '';
+  $id = (string)mkt_pf('google_client_id', '');
+  $secret = mkt_platform_secret_isset('google_client_secret') ? mkt_platform_secret('google_client_secret') : '';
   if ($refresh === '' || $id === '' || $secret === '') throw new PubAuthError('YouTube is not connected');
   try {
     $r = mkt_http('POST', YT_TOKEN_URL, ['Content-Type: application/x-www-form-urlencoded'],

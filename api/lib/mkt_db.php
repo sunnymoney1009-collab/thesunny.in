@@ -70,6 +70,7 @@ SQL);
   foreach (['mails' => ['text' => "TEXT NOT NULL DEFAULT ''", 'reason' => "TEXT NOT NULL DEFAULT ''", 'version_id' => 'INTEGER'],
             'kb_pages' => ['source' => "TEXT NOT NULL DEFAULT 'site'", 'images_json' => "TEXT NOT NULL DEFAULT '[]'", 'page_type' => "TEXT NOT NULL DEFAULT ''"],
             'campaigns' => ['publish_summary_at' => 'INTEGER'],
+            'publications' => ['likes' => 'INTEGER', 'comments' => 'INTEGER', 'views' => 'INTEGER', 'reach' => 'INTEGER', 'insights_at' => 'INTEGER'],
             'versions' => ['summary' => "TEXT NOT NULL DEFAULT ''"],
             'mydata_notes' => ['category' => "TEXT NOT NULL DEFAULT 'business'"],
             'mydata_files' => ['doc_type' => "TEXT NOT NULL DEFAULT ''"],
@@ -99,12 +100,12 @@ function mkt_setting_set(string $k, string $v): void {
 }
 
 // AES-256-GCM key = sha256 of the key file (workspace 0); w > 0 derives its own key from it. Never cached, never logged.
-function mkt_key(): string {
+function mkt_key(): string { return mkt_key_for(mkt_ws_current()); }
+function mkt_key_for(int $w): string {
   $f = getenv('TS_MKT_KEY') ?: '/var/www/secret/mkt.key';
   $raw = is_file($f) ? @file_get_contents($f) : false;
   if ($raw === false || $raw === '') throw new RuntimeException('marketing key file missing or empty');
   $key = hash('sha256', $raw, true);
-  $w = mkt_ws_current();
   return $w === 0 ? $key : hash_hmac('sha256', 'mkt-ws-' . $w, $key, true);
 }
 function mkt_secret_set(string $k, string $plain): void {
@@ -123,6 +124,22 @@ function mkt_secret_get(string $k): string {
   return $plain;
 }
 function mkt_secret_isset(string $k): bool { return (string)mkt_setting('secret:' . $k, '') !== ''; }
+
+// Platform-wide settings and secrets live in workspace 0. Member workspaces read them through the read-only ws0 connection.
+function mkt_pf(string $k, ?string $default = null): ?string {
+  return mkt_ws_current() === 0 ? mkt_setting($k, $default) : mkt_platform_setting($k, $default);
+}
+function mkt_platform_secret(string $k): string {
+  if (mkt_ws_current() === 0) return mkt_secret_get($k);
+  $v = mkt_platform_setting('secret:' . $k);
+  if ($v === null || $v === '') return '';
+  $raw = base64_decode($v, true);
+  if ($raw === false || strlen($raw) < 28) throw new RuntimeException('bad secret value');
+  $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', mkt_key_for(0), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+  if ($plain === false) throw new RuntimeException('secret could not be decrypted');
+  return $plain;
+}
+function mkt_platform_secret_isset(string $k): bool { return (string)mkt_pf('secret:' . $k, '') !== ''; }
 
 function mkt_event(string $kind, string $text, ?int $campaign_id = null): void {
   mkt_db()->prepare('INSERT INTO events (campaign_id, kind, text, at) VALUES (?,?,?,?)')->execute([$campaign_id, $kind, $text, now()]);

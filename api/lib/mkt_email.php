@@ -169,10 +169,15 @@ function send_publish_summary(int $campaign_id): void {
   $n = (int)$c['current_version'];
   $posted = count(array_filter($rows, fn($r) => $r['status'] === 'posted'));
   $done = count(array_filter($rows, fn($r) => in_array($r['status'], ['posted', 'by_hand'], true)));
-  $word = mkt_ws_current() > 0 ? 'Ready to post by hand' // M4: member rows are all by_hand, nothing was posted
+  $by_hand = count(array_filter($rows, fn($r) => $r['status'] === 'by_hand'));
+  // a member summary says Posted when anything posted, Ready to post by hand when a row is by_hand, else Not posted
+  $member = mkt_ws_current() > 0;
+  $word = $member ? ($posted > 0 ? 'Posted' : ($by_hand > 0 ? 'Ready to post by hand' : 'Not posted'))
     : ($done === count($rows) ? 'Posted' : ($posted > 0 ? 'Partly posted' : 'Not posted'));
   $subject = "AI Marketing Agent – $word: {$c['name']} " . mkt_tag((int)$c['id'], $n);
-  $text = (mkt_ws_current() > 0 ? "Your pieces for {$c['name']} are ready to post by hand." : "Posting finished for {$c['name']}.") . "\n\n";
+  $text = ($member && $posted === 0 ? ($by_hand > 0 ? "Your pieces for {$c['name']} are ready to post by hand."
+      : "Your pieces for {$c['name']} could not be posted. Connect the account in the Connections tab of your dashboard, then press Retry on each piece.")
+    : "Posting finished for {$c['name']}.") . "\n\n";
   $html = '<h2 style="margin:0 0 12px">' . $word . ': ' . mkt_h($c['name']) . '</h2><ul style="padding-left:18px">';
   $hand = [];
   foreach ($rows as $r) {
@@ -215,9 +220,12 @@ function send_publish_late(int $pub_id): void {
   send_notice("AI Marketing Agent – Now posted: {$r['name']}", $text, (int)$r['campaign_id']);
 }
 
+// Owner: reconnect under Settings. Member: send_notice mails the member address; they reconnect under Connections.
 function send_reconnect(string $p, string $err): bool {
   $name = MKT_PUB_PLATFORM_LABEL[$p] ?? ucfirst($p);
+  $member = mkt_ws_current() > 0;
+  $where = $member ? 'Reconnect it on your dashboard under Connections' : 'Reconnect it in the marketing dashboard under Settings';
   $text = "The $name connection stopped working, so posting to it failed.\n\nReason: " . mb_substr(mkt_redact($err), 0, 300)
-    . "\n\nReconnect it in the marketing dashboard under Settings, then press Retry on the failed posts.\n\nYou get this mail at most once a day per platform.";
-  return send_notice("AI Marketing Agent – reconnect $name in Settings", $text, null);
+    . "\n\n$where, then press Retry on the failed posts.\n\nYou get this mail at most once a day per platform.";
+  return send_notice("AI Marketing Agent – reconnect $name " . ($member ? 'in Connections' : 'in Settings'), $text, null);
 }

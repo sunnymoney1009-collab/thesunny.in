@@ -286,12 +286,12 @@ test('marketing-agent page is noindex and loads mkt.js', () => {
     assert.ok(read('js/mkt.js').includes("'" + t + "'"), 'tab ' + t);
   assert.match(read('js/mkt.js'), /ai-calls/, 'Activity lists AI calls');
   assert.doesNotMatch(read('js/mkt.js'), /innerHTML/, 'no innerHTML with data');
-  assert.doesNotMatch(read('js/mkt.js'), /Social accounts|Analytics/);
+  assert.doesNotMatch(read('js/mkt.js'), /Analytics/);
   assert.match(h, /href="\/admin\.html"/);
 });
 
 test('marketing-agent page loads mkt.js v21.5 with connections, My Data and posting status', () => {
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.8"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
   const js = read('js/mkt.js');
   for (const s of ['oauth/meta/start', 'oauth/google/start', 'mydata-upload', 'pub-retry', 'pub-cancel', 'Check this', 'My Data', 'Posted this month', 'Copy caption'])
     assert.ok(js.includes(s), s);
@@ -313,8 +313,8 @@ test('member marketing dashboard page', () => {
   const h = read('marketing-agent/dashboard/index.html');
   assert.match(h, /<meta name="robots" content="noindex, nofollow">/);
   assert.match(h, /data-mode="member"/);
-  assert.match(h, /\/js\/mkt\.js\?v=21.8"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.8"/);
+  assert.match(h, /\/js\/mkt\.js\?v=21\.10"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
   const js = read('js/mkt.js');
   for (const s of ["'/api/mkt/my/'", "'onboard'", "'workspaces'", 'Not verified yet', 'Software & IT']) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
@@ -325,8 +325,8 @@ test('member dashboard M2 tabs', () => {
   const js = read('js/mkt.js');
   for (const s of ["'brand'", "'websites'", "'website-verify'", "'kb-refresh'", "'mydata-upload'", 'thesunny-verify', '.docx', "type: 'color'", "'mydata-file'"]) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
-  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21.8"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.8"/);
+  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
 });
 
 test('admin credit note field says it is shown only to admins', () => {
@@ -336,4 +336,25 @@ test('admin credit note field says it is shown only to admins', () => {
 
 test('act page loads mkt-act.js v21.1', () => {
   assert.match(read('marketing-agent/act.html'), /\/js\/mkt-act\.js\?v=21\.1"/);
+});
+
+test('privacy has Limited Use sentence and data-deletion link; data-deletion page built', () => {
+  const p = read('privacy.html'), d = read('data-deletion.html');
+  assert.ok(p.includes(`thesunny.in's use and transfer of information received from Google APIs to any other app will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.`));
+  assert.match(p, /href="\/data-deletion\.html"/);
+  assert.match(p, /AI Marketing Agent and your social accounts/);
+  assert.match(d, /Delete your data/);
+  assert.match(d, /\/js\/deletion\.js\?v=/);
+  assert.match(d, /id="del-status"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'api', 'tpl', 'sitemap-static.txt'), 'utf8'), /data-deletion/);
+  // Private names live in an untracked file so the public repo never carries them.
+  const pn = path.join(__dirname, 'private-names.local');
+  const names = fs.existsSync(pn) ? fs.readFileSync(pn, 'utf8').split(/\s+/).map(s => s.trim()).filter(Boolean) : [];
+  for (const h of [p, d]) for (const n of names) assert.ok(!h.toLowerCase().includes(n.toLowerCase()), 'a private name is on a legal page');
+});
+
+test('legal pages keep their own Last updated line', () => {
+  assert.ok(read('terms.html').includes('Last updated: 20 December 2026 (accounts, plans &amp; online payment added)'), 'terms keeps its old line');
+  assert.ok(read('privacy.html').includes('Last updated: 30 December 2026 (AI Marketing Agent and social accounts added)'));
+  assert.ok(read('data-deletion.html').includes('Last updated: 30 December 2026</small>'), 'data-deletion has no note');
 });

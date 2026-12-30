@@ -224,7 +224,8 @@ function test_member_approve_by_hand_and_summary() {
   $r = act_do($t['approve']);
   assert_eq(true, $r['ok']); assert_eq('approve', $r['action']);
   assert_eq(5, pub_count()); assert_eq(5, pub_count("status = 'by_hand'"));
-  assert_eq([MKT_PUB_MEMBER_HAND], array_values(array_unique(mkt_db()->query('SELECT note FROM publications')->fetchAll(PDO::FETCH_COLUMN))));
+  // M5: unmapped formats (banner) get the owner's note; mapped ones wait for the platform review
+  assert_eq([MKT_PUB_MEMBER_HAND, 'Post by hand: no API for this format'], array_values(array_unique(mkt_db()->query('SELECT note FROM publications ORDER BY id')->fetchAll(PDO::FETCH_COLUMN))));
   assert_eq(0, pub_jobs(), 'no publish job');
   $sum = array_values(array_filter($GLOBALS['TS_MAIL_FAKE'], fn($x) => str_contains($x[1], 'Ready to post by hand:')));
   assert_eq(1, count($sum), 'one summary mail');

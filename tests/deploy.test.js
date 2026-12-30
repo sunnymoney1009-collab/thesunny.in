@@ -493,3 +493,16 @@ test('member My Data upload location allows 52m bodies in both confs', () => {
     if (f === 'nginx.conf') assert.match(blk, /upload_max_filesize=50M\npost_max_size=52M/);
   }
 });
+
+test('nginx.conf: marketing dashboards allow provider pictures; the rest of the site does not', () => {
+  const t = read('nginx.conf');
+  const m = t.match(/\n  location \/marketing-agent\/ \{([^}]*)\}/);
+  assert.ok(m, 'has the /marketing-agent/ location');
+  const img = m[1].match(/img-src ([^;]*);/)[1];
+  for (const host of ['https://*.fbcdn.net', 'https://*.fbsbx.com', 'https://yt3.ggpht.com']) assert.ok(img.split(' ').includes(host), host);
+  for (const hdr of ['X-Content-Type-Options nosniff', 'Referrer-Policy strict-origin-when-cross-origin', 'X-Frame-Options SAMEORIGIN', 'Permissions-Policy']) assert.ok(m[1].includes(hdr), hdr);
+  assert.match(m[1], /try_files \$uri \$uri\.html \$uri\/ =404;/);
+  const server = t.split('\n').find(l => l.startsWith('  add_header Content-Security-Policy'));
+  assert.doesNotMatch(server, /fbcdn|ggpht/, 'server-level CSP unchanged');
+  assert.ok(t.indexOf('location /marketing-agent/ {') > t.indexOf('location ~ /\. { return 404; }'));
+});

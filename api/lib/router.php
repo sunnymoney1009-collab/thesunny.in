@@ -8,6 +8,7 @@ function routes(): array {
   foreach (mkt_post_routes() as $path => [$action, $fn]) $admin['POST ' . $path] = adm($action, function (...$a) use ($fn) { mkt_ws_use(0); return $fn(...$a); });
   foreach (mkt_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { require_admin(); mkt_ws_use(0); return $fn(); };
   foreach (mkt_open_get_routes() as $path => $fn) $admin['GET ' . $path] = function () use ($fn) { mkt_ws_use(0); return $fn(); };
+  foreach (mkt_open_post_routes() as $path => $fn) $admin['POST ' . $path] = function () use ($fn) { mkt_ws_use(0); return $fn(); };
   foreach (mkt_member_get_routes() as $path => $fn) $admin['GET ' . $path] = $fn;
   foreach (mkt_member_post_routes() as $path => $fn) $admin['POST ' . $path] = $fn;
   return $admin + [

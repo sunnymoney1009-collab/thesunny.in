@@ -145,3 +145,35 @@ An empty result means nothing to fix.
 
 ### Rollback
 Restore the previous code (same order as deploy).
+
+## M5 (member connections and publishing) — operator notes
+- Members get a Connections tab on `/marketing-agent/dashboard/` (`mkt.js?v=21.10`), publication results (likes, comments, views, reach) on posted pieces, and a monthly report on the Overview tab (Pro and Business plans). The owner Settings page gains a "Platform (all customers)" block. Workspace 0 (the owner) is unchanged.
+- `deploy/nginx.conf` changed: a new `location /marketing-agent/` repeats the security headers and adds the provider picture hosts to `img-src` (`*.fbcdn.net`, `*.fbsbx.com` for Facebook Page pictures, `yt3.ggpht.com` for YouTube channel thumbnails). Copy it with `cp` and run `docker exec thesunny-web nginx -t && docker restart thesunny-web`. No Mailcow change is needed: the new routes are under `/api/`. Still confirm that nginx passes `POST /api/mkt/meta/data-deletion` and `GET /api/mkt/deletion-status` from outside **without any login gate** (no auth_request, no basic auth, no IP allow-list): Meta calls the first one itself, and members open the second from a link.
+- `app.sqlite` gains four tables, created automatically by `migrate()` on boot (additive, nothing dropped): `mkt_oauth_states`, `mkt_meta_users`, `mkt_quota`, `mkt_deletions`.
+
+### Deploy order (M5)
+1. Back up `data/app.sqlite`, `data/marketing.sqlite` and `data/mkt/` first.
+2. Same order as M4: sync `api/`, `www/`, `mkt-src/worker/`; then in the same step `docker compose build php mkt && docker compose up -d php web mkt`. The worker image bakes `run.php` and `api/lib`, so rebuild the worker together with the `api/lib` sync.
+3. Copy the web files, then run `node build.js` and copy its output (this includes the privacy and data-deletion pages).
+4. `cp` the changed `nginx.conf`, then `docker exec thesunny-web nginx -t && docker restart thesunny-web`.
+5. `docker logs thesunny-mkt` shows worker rounds without PHP fatals.
+
+### Provider dashboards
+- **Meta app dashboard:** Privacy Policy URL = `https://thesunny.in/privacy.html`. Under User data deletion choose Data Deletion Callback URL = `https://thesunny.in/api/mkt/meta/data-deletion`.
+- **Google consent screen:** set the privacy policy URL to `https://thesunny.in/privacy.html`.
+- Redirect URIs are unchanged.
+
+### Platform settings (owner Settings, "Platform (all customers)")
+- The review flags `mkt_meta_review` and `mkt_google_review` stay `pending` until Meta and Google approve the apps. While pending, members see the "post by hand" text and Connect is disabled.
+- Turn on `mkt_meta_insight_scopes` only after Meta has approved the insight permissions.
+- `mkt_yt_units_day` (default 10000) is the daily YouTube budget; an upload costs 1,600 units plus 50 per thumbnail. `mkt_yt_owner_share` (default 3) is the number of uploads a day kept for workspace 0.
+
+### Live checks
+1. A member Connect while the review is pending shows the text.
+2. After the owner sets `approved` on a test member who has a Meta app role: connect, approve a campaign, and the pieces post to the member's own Page.
+3. A YouTube quota wait note ("YouTube daily limit, retries after 13:30 IST") appears when `mkt_yt_units_day` is set low.
+4. The Meta deletion callback test from the Meta dashboard returns a code, and the status page shows it.
+5. The owner flow is tested once more.
+
+### Rollback
+Restore the previous code (same order as deploy). The new tables are simply ignored by the old code.

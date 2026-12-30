@@ -194,10 +194,10 @@ function meta_ig_container_params(array $row, string $token, string $ig): array 
 /** Polls the container until FINISHED. Touches updated_at about once a minute so the stale-posting reaper leaves it alone. */
 /** Returns 'FINISHED' (ready to publish) or 'PUBLISHED' (already live). */
 function meta_ig_wait(int $pub_id, string $container, string $token): string {
-  $secs = max(0, (int)mkt_setting('ig_poll_secs', '5'));
+  $secs = max(0, (int)mkt_pf('ig_poll_secs', '5'));
   if ($secs < 1 && empty($GLOBALS['TS_TEST'])) $secs = 1; // never a tight loop against the API
   $touch = (float)($GLOBALS['TS_META_TOUCH_SECS'] ?? 60);
-  $max = max(0, (int)mkt_setting('ig_poll_max', '300'));
+  $max = max(0, (int)mkt_pf('ig_poll_max', '300'));
   $tries = $secs > 0 ? (int)ceil($max / $secs) + 1 : 1000;
   $last = hrtime(true);
   for ($i = 0; $i < $tries; $i++) {

@@ -95,7 +95,7 @@ function test_style_old_posts_only_through_masked_block() {
   foreach (array_merge(glob(__DIR__ . '/../api/lib/*.php'), glob(__DIR__ . '/../worker/lib/*.php'), glob(__DIR__ . '/../worker/*.php')) as $f)
     if (preg_match('/\bsocial_posts\b/', file_get_contents($f))) $hits[] = basename($f);
   sort($hits);
-  $ok = ['mkt_admin.php', 'mkt_db.php', 'mkt_style.php', 'social_import.php'];
+  $ok = ['mkt_admin.php', 'mkt_db.php', 'mkt_deletion.php', 'mkt_style.php', 'social_import.php'];
   assert_eq([], array_values(array_diff($hits, $ok)), 'unexpected reader of social_posts: ' . implode(',', array_diff($hits, $ok)));
   // and the plan prompts carry only masked text, even when planning runs for real
   plan_setup();

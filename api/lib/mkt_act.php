@@ -100,10 +100,18 @@ function act_do(string $tok, string $note = '', string $ip = '', string $actor =
     try { mkt_event('audit_fail', "Audit entry for v{$r['n']} $action failed (" . get_class($e) . ')', (int)$r['cid']); } catch (Throwable $e2) {}
   }
   $tag = "{$r['name']} v{$r['n']}";
+  // member approve: every row by_hand (no platform review approved yet) -> the summary with the files goes out now;
+  // otherwise rows are queued and pub_after sends the summary once they are final, as for the owner
+  $hand = $action === 'approve' && mkt_ws_current() > 0 && pub_campaign_final((int)$r['cid']);
+  // member approve where some rows post and others went by_hand: say both
+  $mixed = $action === 'approve' && mkt_ws_current() > 0 && !$hand
+    && mkt_row("SELECT 1 FROM publications WHERE campaign_id = ? AND status = 'by_hand' LIMIT 1", [(int)$r['cid']]);
   [$subj, $text, $msg] = match ($action) {
-    'approve' => mkt_ws_current() === 0
+    'approve' => $mixed
+      ? ["Approved: $tag", "Approved: $tag. Some pieces are posting to your connected accounts now; the rest are ready to post by hand. You will get a mail with the links and the files.", 'Approved. Some pieces are posting now and the rest are ready to post by hand: you will get a mail with the links and the files.']
+      : (!$hand
       ? ["Approved: $tag", "Approved: $tag. Posting to your connected accounts now; you will get a mail with the links.", "Approved. Posting now: you will get a mail with the links."]
-      : ["Approved: $tag", "Approved: $tag. Your pieces are ready to post by hand; the next mail has the files.", 'Approved. Your pieces are ready to post by hand: you will get a mail with the files.'],
+      : ["Approved: $tag", "Approved: $tag. Your pieces are ready to post by hand; the next mail has the files.", 'Approved. Your pieces are ready to post by hand: you will get a mail with the files.']),
     'changes' => ["Changes received: $tag", 'Changes received; a new version will follow.', 'Changes received. A new version will follow by mail.'],
     default => ["Rejected: $tag", 'Rejected.', 'Rejected. Thank you.'],
   };
@@ -111,8 +119,7 @@ function act_do(string $tok, string $note = '', string $ip = '', string $actor =
     error_log('mkt act: confirmation mail failed: ' . get_class($e));
     mkt_event('notice_fail', 'Confirmation mail failed (' . get_class($e) . ')', (int)$r['cid']);
   }
-  // Member approve (M4): every piece is already 'by_hand' (pub_enqueue), so the summary with the files goes out now.
-  if ($action === 'approve' && mkt_ws_current() > 0) {
+  if ($hand) {
     try { send_publish_summary((int)$r['cid']); } catch (Throwable $e) {
       error_log('mkt act: publish summary failed: ' . get_class($e));
       try { mkt_event('publish_summary_fail', 'Summary mail failed (' . get_class($e) . ')', (int)$r['cid']); } catch (Throwable $e2) {}
