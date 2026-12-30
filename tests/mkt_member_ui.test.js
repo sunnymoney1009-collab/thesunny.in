@@ -39,10 +39,10 @@ const CREDITS = () => ({ ok: true, balance: { total: 150, month: 100, paid: 50 }
   ledger: [{ at: 1798761600, delta: 100, kind: 'grant', bucket: 'month', usage: null, note: 'Monthly grant' }, { at: 1798761700, delta: -2, kind: 'spend', bucket: 'month', usage: 'image', note: '' }],
   storage: { used: 1048576, cap: 524288000 }, packs: [], online: false });
 
-const run = async (readOnly, over = {}) => {
+const run = async (readOnly, over = {}, opts = {}) => {
   const els = {};
   for (const id of ['mkt-app', 'mkt-panel', 'mkt-tabs', 'mkt-flash', 'mkt-login']) els[id] = new El('div');
-  els['mkt-app'].dataset.mode = 'member';
+  els['mkt-app'].dataset.mode = 'member'; els['mkt-login'].hidden = true; els['mkt-app'].hidden = true;
   const document = { getElementById: id => els[id] || null, createElement: t => new El(t), body: new El('body') };
   const canned = {
     '/api/me': { ok: true, csrf: 'tok' },
@@ -59,10 +59,12 @@ const run = async (readOnly, over = {}) => {
     credits: CREDITS(),
   };
   Object.assign(canned, over);
-  const fetch = async url => {
+  const fetch = async (url, o) => {
     const p = String(url).split('?')[0];
+    if (opts.calls) opts.calls.push({ url: String(url), body: o && o.body });
     const key = p === '/api/me' ? p : p.replace('/api/mkt/my/', '');
-    return { status: 200, json: async () => canned[key] || { ok: false, msg: 'unexpected ' + key } };
+    if (opts.throwMe && key === '/api/me') throw new Error('offline');
+    return { status: (opts.status || {})[key] || 200, json: async () => canned[key] || { ok: false, msg: 'unexpected ' + key } };
   };
   const ctx = { document, fetch, navigator: {}, window: { isSecureContext: false }, location: { reload() {}, replace() {}, hash: '' }, history: {}, confirm: () => true,
     FormData: class {}, setTimeout, clearTimeout, console, URL, encodeURIComponent };
@@ -78,6 +80,7 @@ const run = async (readOnly, over = {}) => {
     out[key] = { all, text: els['mkt-panel'].textContent };
   }
   out.flash = els['mkt-flash'].textContent;
+  out.els = els;
   return out;
 };
 
@@ -307,4 +310,109 @@ test('member dashboard opens the tab named by the URL hash, else overview', asyn
     const s = await session({ __hash: hash });
     assert.ok(s.text().includes(want), hash + ' -> ' + want);
   }
+});
+
+test('network error on /api/me shows the connection message, not the login note', async () => {
+  const o = await run(false, {}, { throwMe: true });
+  assert.equal(o.els['mkt-login'].hidden, true, 'login note stays hidden');
+  assert.match(o.els['mkt-panel'].textContent, /Could not reach thesunny\.in\. Check your connection and reload\./);
+  assert.equal(o.els['mkt-app'].hidden, false);
+});
+
+test('overview 409 need=onboarding shows the onboarding form', async () => {
+  const o = await run(false, { overview: { ok: false, need: 'onboarding' } }, { status: { overview: 409 } });
+  assert.match(o.els['mkt-panel'].textContent, /Set up your business/);
+  assert.equal(o.els['mkt-app'].hidden, false);
+});
+
+test('a 401 after the app is shown hides the app and shows only the login note', async () => {
+  const o = await run(false, { brand: { ok: false, msg: 'Please sign in.' } }, { status: { brand: 401 } });
+  assert.equal(o.els['mkt-app'].hidden, true);
+  assert.equal(o.els['mkt-login'].hidden, false);
+});
+
+test('mkt.js category list equals MKT_CATEGORIES in mkt_member.php', () => {
+  const php = fs.readFileSync(path.join(__dirname, '..', 'api', 'lib', 'mkt_member.php'), 'utf8');
+  const parse = t => [...t.matchAll(/'([^']*)'/g)].map(m => m[1]);
+  const p = parse(php.match(/const MKT_CATEGORIES = \[([^\]]*)\]/)[1]);
+  const j = parse(SRC.match(/const CATEGORIES = \[([^\]]*)\]/)[1]);
+  assert.ok(p.length > 5);
+  assert.deepEqual(j, p);
+});
+
+test('desk card: expired marketing access links to the dashboard, not the plans page', () => {
+  const d = fs.readFileSync(path.join(__dirname, '..', 'site', 'js', 'desk.js'), 'utf8');
+  const a = d.indexOf('const openHref'), b = d.indexOf('const renderSoftware');
+  assert.ok(a > 0 && b > a);
+  const esc = x => String(x);
+  const ctx = { esc }; vm.createContext(ctx);
+  const cardAction = vm.runInContext('(()=>{' + d.slice(a, b) + ';return cardAction;})()', ctx);
+  const html = cardAction({ slug: 'marketing-agent', sso: false, open_url: '/marketing-agent/dashboard/', access: { state: 'expired' } });
+  assert.match(html, /href="\/marketing-agent\/dashboard\/"/);
+  assert.doesNotMatch(html, /plans\.html/);
+  assert.match(cardAction({ slug: 'x', host: 'x.y', access: { state: 'expired' } }), /plans\.html/);
+});
+
+test('member overview shows the admin-viewed notice in IST, and nothing when null', async () => {
+  const on = await run(false, { overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: false, credits: 1, admin_viewed_at: 1798624800 } });
+  assert.match(on.overview.text, /Admin viewed your workspace on 30 Dec 2026/);
+  // 2026-12-30 20:00 UTC is already 31 Dec in IST
+  const late = await run(false, { overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: false, credits: 1, admin_viewed_at: 1798660800 } });
+  assert.match(late.overview.text, /Admin viewed your workspace on 31 Dec 2026/);
+  const off = await run(false, { overview: { ok: true, ws: { id: 1, name: 'Acme' }, business: {}, connections: {}, access: { state: 'active' }, read_only: false, credits: 1, admin_viewed_at: null } });
+  assert.doesNotMatch(off.overview.text, /Admin viewed/);
+});
+
+test('member Delete this workspace posts workspace-delete only when the typed name matches', async () => {
+  const calls = [];
+  const o = await run(false, {}, { calls });
+  assert.match(o.overview.text, /final copy is kept 30 days/); assert.match(o.overview.text, /Purchased credits stay on your account/);
+  const btn = o.overview.all.find(n => n.tagName === 'BUTTON' && n.textContent === 'Delete this workspace');
+  const input = o.overview.all.filter(n => n.tagName === 'INPUT').pop();
+  assert.ok(btn && input);
+  const before = calls.length;
+  input.value = 'acme'; await btn.listeners.click[0](); for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+  assert.equal(calls.filter(c => c.url.includes('workspace-delete')).length, 0);
+  assert.match(o.els['mkt-flash'].textContent, /did not match/);
+  input.value = ' Acme '; await btn.listeners.click[0](); for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+  const p = calls.slice(before).filter(c => c.url.includes('workspace-delete'));
+  assert.equal(p.length, 1); assert.equal(JSON.parse(p[0].body).confirm.trim(), 'Acme');
+});
+
+test('a 401 during member init shows only the login note, not the app', async () => {
+  const o = await run(false, {}, { status: { workspaces: 401 } });
+  assert.equal(o.els['mkt-app'].hidden, true);
+  assert.equal(o.els['mkt-login'].hidden, false);
+  const o2 = await run(false, {}, { status: { overview: 401 } });
+  assert.equal(o2.els['mkt-app'].hidden, true); assert.equal(o2.els['mkt-login'].hidden, false);
+});
+
+test('owner Settings no longer render the Platform block and point to Admin -> Marketing', async () => {
+  const els = {};
+  for (const id of ['mkt-app', 'mkt-panel', 'mkt-tabs', 'mkt-flash', 'mkt-login']) els[id] = new El('div');
+  els['mkt-login'].hidden = true; els['mkt-app'].hidden = true;
+  const document = { getElementById: id => els[id] || null, createElement: t => new El(t), body: new El('body') };
+  const canned = { '/api/admin/me': { ok: true, csrf: 't' }, settings: { ok: true, settings: { mkt_meta_review: 'pending', mkt_yt_units_day: '10000' } }, connections: { ok: false, msg: 'n/a' }, status: { ok: false } };
+  const fetch = async url => { const p = String(url).split('?')[0]; const k = p.replace('/api/mkt/', ''); return { status: 200, json: async () => canned[p] || canned[k] || { ok: true, events: [], jobs: [], campaigns: [] } }; };
+  const ctx = { document, fetch, navigator: {}, window: { isSecureContext: false }, location: { reload() {}, replace() {}, hash: '' }, history: {}, confirm: () => true, FormData: class {}, setTimeout, clearTimeout, console, URL, encodeURIComponent };
+  vm.createContext(ctx); vm.runInContext(SRC, ctx);
+  const tick = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  await tick();
+  els['mkt-tabs'].children.find(b => b.attrs['data-tab'] === 'settings').listeners.click[0](); await tick();
+  const all = []; els['mkt-panel'].walk(n => all.push(n));
+  const text = els['mkt-panel'].textContent;
+  assert.match(text, /Platform settings for all customers are in Admin → Marketing[.]/);
+  assert.doesNotMatch(text, /Platform [(]all customers[)]/);
+  for (const k of ['mkt_meta_review', 'mkt_google_review', 'mkt_yt_units_day', 'mkt_yt_owner_share', 'mkt_meta_insight_scopes'])
+    assert.ok(!all.some(n => n.tagName === 'INPUT' && n.name === k) && !all.some(n => n.tagName === 'SELECT' && n.name === k), k);
+});
+
+test('desk: expired marketing card button says Open (read-only) →, other cards keep Upgrade →', () => {
+  const d = fs.readFileSync(path.join(__dirname, '..', 'site', 'js', 'desk.js'), 'utf8');
+  const a = d.indexOf('const openHref'), b = d.indexOf('const renderSoftware');
+  const ctx = { esc: x => String(x) }; vm.createContext(ctx);
+  const cardAction = vm.runInContext('(()=>{' + d.slice(a, b) + ';return cardAction;})()', ctx);
+  const html = cardAction({ slug: 'marketing-agent', sso: false, open_url: '/marketing-agent/dashboard/', access: { state: 'expired' } });
+  assert.match(html, /Open [(]read-only[)] →/); assert.doesNotMatch(html, /Upgrade/);
+  assert.match(cardAction({ slug: 'x', host: 'x.y', access: { state: 'expired' } }), /Upgrade →/);
 });

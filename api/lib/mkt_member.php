@@ -135,7 +135,30 @@ function mkt_member_overview(array $g): array {
       'website' => (string)mkt_setting('website_url', ''), 'website_verified' => (bool)mkt_db()->query("SELECT 1 FROM websites WHERE kind = 'primary' AND verified_at IS NOT NULL")->fetchColumn()],
     'connections' => ['meta' => mkt_conn('meta')['connected'], 'google' => mkt_conn('google')['connected']],
     'campaigns' => $o['campaigns'], 'posts' => $o['pieces'] - $o['videos'], 'videos' => $o['videos'], 'pending' => $o['pending'], 'posted_month' => $o['posted_month'],
-    'credits' => mkt_balance((int)$g['user']['id'])['total'], 'access' => mkt_member_access($g['access']), 'read_only' => $g['read_only']];
+    'credits' => mkt_balance((int)$g['user']['id'])['total'], 'access' => mkt_member_access($g['access']), 'read_only' => $g['read_only'],
+    'admin_viewed_at' => mkt_member_admin_viewed_at((int)$g['ws'])];
+}
+
+// "at" of the newest admin content view of this workspace (target 'w<N>: <reason>'; the colon keeps w1 apart from w11), or null.
+function mkt_member_admin_viewed_at(int $w): ?int {
+  $st = db()->prepare("SELECT MAX(at) FROM audit_log WHERE action = 'mkt-content-view' AND target LIKE ?"); $st->execute(['w' . $w . ':%']);
+  $at = $st->fetchColumn();
+  return $at === false || $at === null ? null : (int)$at;
+}
+
+// Member deletes their own workspace after typing its name exactly. Allowed while read-only (route write flag is false).
+function mkt_member_ws_delete(array $g): array {
+  $uid = (int)$g['user']['id']; $w = (int)$g['ws']; $in = body();
+  $key = 'mkt-ws-delete:' . $uid;
+  if (rate_count($key, 86400) >= 5) json_out(['ok' => false, 'msg' => 'Too many attempts. Please try again tomorrow.'], 429);
+  rate_hit($key);
+  $name = '';
+  foreach (mkt_ws_list($uid) as $r) if ($r['id'] === $w) $name = $r['name'];
+  $c = $in['confirm'] ?? null;
+  if (!is_string($c) || $name === '' || !hash_equals($name, trim($c))) json_out(['ok' => false, 'msg' => 'Type your workspace name exactly to delete it.'], 422);
+  $r = mkt_ws_delete($w, 'user:' . $uid, 'deleted by member');
+  if (!$r['ok']) json_out($r, 409);
+  return ['ok' => true];
 }
 
 function mkt_member_credits(array $g): array {
@@ -209,6 +232,7 @@ function mkt_member_post_routes(): array {
     '/api/mkt/my/mydata-upload' => mkt_member_route('mkt_member_mydata_upload', true), '/api/mkt/my/mydata-file-delete' => mkt_member_route('mkt_member_mydata_file_delete', true),
     '/api/mkt/my/oauth-start' => mkt_member_route('mkt_member_oauth_start', true), '/api/mkt/my/disconnect' => mkt_member_route('mkt_member_disconnect', true),
     '/api/mkt/my/meta-page' => mkt_member_route('mkt_member_meta_page', true),
+    '/api/mkt/my/workspace-delete' => mkt_member_route('mkt_member_ws_delete', true, true, false),
     '/api/mkt/my/credits-order' => mkt_member_route('mkt_member_credits_order', true, true, false), '/api/mkt/my/credits-verify' => mkt_member_route('mkt_member_credits_verify', true, true, false)];
 }
 

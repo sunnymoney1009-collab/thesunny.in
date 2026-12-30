@@ -11,6 +11,7 @@ function routes(): array {
   foreach (mkt_open_post_routes() as $path => $fn) $admin['POST ' . $path] = function () use ($fn) { mkt_ws_use(0); return $fn(); };
   foreach (mkt_member_get_routes() as $path => $fn) $admin['GET ' . $path] = $fn;
   foreach (mkt_member_post_routes() as $path => $fn) $admin['POST ' . $path] = $fn;
+  foreach (mkt_wsa_get_routes() as $path => $fn) $admin['GET ' . $path] = $fn;
   return $admin + [
     'POST /api/captcha'  => fn() => captcha_new(),
     'POST /api/signup'   => fn() => signup($in()),
@@ -120,7 +121,7 @@ function admin_post_routes(): array {
     }],
     '/api/admin/tenant-delete' => ['tenant-delete', function () use ($in) { $b = $in(); return tenant_delete_request((int)($b['id'] ?? 0), (string)($b['confirm'] ?? '')); }],
     '/api/admin/user-role' => ['user-role', function () use ($in) { $b = $in(); return user_set_role((int)($b['id'] ?? 0), (string)($b['role'] ?? ''), array_values(array_filter((array)($b['projects'] ?? []), 'is_string'))); }],
-  ];
+  ] + mkt_wsa_post_routes();
 }
 
 function route(string $method, string $path): array {

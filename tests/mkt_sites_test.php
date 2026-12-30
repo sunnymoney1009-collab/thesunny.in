@@ -78,3 +78,18 @@ function test_site_delete_removes_its_crawled_pages() {
   assert_true(mkt_site_delete($e)['ok']);
   assert_eq(['https://abc.com/a', 'https://shop.abc.com.evil.com/y', 'https://shop.abc.com/note'], mkt_db()->query('SELECT url FROM kb_pages ORDER BY url')->fetchAll(PDO::FETCH_COLUMN));
 }
+// M6 Task 5: DNS is tried before the redirect message; a matching TXT verifies even when the home page redirects off-host.
+function test_verify_dns_before_redirect_message() {
+  $a = mkt_test_member('a@x.in'); mkt_ws_create($a['id'], 'A'); mkt_member_guard(false);
+  $id = mkt_site_add('abc.com')['id']; $tok = mkt_sites_list()['sites'][0]['token'];
+  $GLOBALS['MKT_DNS_FAKE'] = ['abc.com' => ['93.184.216.34'], 'www.abc.com' => ['93.184.216.34']];
+  $GLOBALS['MKT_FETCH_FAKE'] = fn($u) => $u === 'https://abc.com/' ? ['code' => 301, 'headers' => ['location' => 'https://www.abc.com/'], 'body' => '']
+    : throw new Exception("must not fetch $u");
+  $GLOBALS['MKT_TXT_FAKE'] = ['abc.com' => []];
+  $r = mkt_site_verify($id);
+  assert_true(!$r['ok']); assert_eq('Your site redirects to https://www.abc.com/. Please add that address instead.', $r['msg']);
+  $GLOBALS['MKT_TXT_FAKE'] = ['abc.com' => ["thesunny-verify=$tok"]];
+  $r = mkt_site_verify($id);
+  assert_true($r['ok']); assert_eq('dns', $r['method']);
+  assert_true(mkt_sites_list()['sites'][0]['verified_at'] !== null);
+}

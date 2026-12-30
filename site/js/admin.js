@@ -285,6 +285,81 @@
         + '<h3>Credits: platform cost and sales (IST months)</h3>' + table(['Month', 'Real cost', 'Credits spent', 'Credits sold', 'Sold ₹'], (c.months || []).map(r => `<tr><td>${esc(r.month)}</td><td>${esc(rs(r.real_inr))}</td><td>${num(r.credits_spent)}</td><td>${num(r.credits_sold)}</td><td>${esc(rs(r.inr_sold))}</td></tr>`))
         + '<h3>Credits: members this month</h3>' + table(['Member'].concat(kinds, ['Real cost', 'Balance']), cm.map(r => `<tr><td>${esc(r.email)}</td>${kinds.map(k => `<td>${num((r.credits_spent || {})[k])}</td>`).join('')}<td>${esc(rs(r.real_inr))}</td><td>${num(r.balance)}</td></tr>`));
     },
+    async marketing(state = '') {
+      const j = await api('mkt-workspaces?state=' + encodeURIComponent(state)), list = j.workspaces || [];
+      if (!j.ok) { panel.innerHTML = '<p>' + esc(j.msg || 'Could not load the workspaces.') + '</p>'; return; }
+      const pj = await api('mkt-platform'), ps = pj.ok ? (pj.settings || {}) : null, deleted = state === 'deleted';
+      if (!ps) msg(pj.msg || 'Could not load the platform settings. They are not shown so a Save cannot overwrite them.', 'err');
+      const back = () => tabs.marketing(state);
+      const live = list.map(x => `<tr><td>${num(x.w)}</td><td>${esc(x.name)}<br><small>${esc(x.email)}</small></td><td>${esc(x.plan || '—')}</td><td>${num(x.credits)}</td><td>${esc(x.status)}</td>
+        <td>${esc(x.storage_mb == null ? '—' : x.storage_mb + ' MB')}</td><td>${esc(x.websites == null ? '—' : x.websites_verified + ' of ' + x.websites + ' verified')}</td>
+        <td>${esc(x.meta.connected ? 'Connected' : '—')}${raw(x.meta.last_error ? `<br><small>${esc(x.meta.last_error)}</small>` : '')}</td>
+        <td>${esc(x.google.connected ? 'Connected' : '—')}${raw(x.google.last_error ? `<br><small>${esc(x.google.last_error)}</small>` : '')}</td>
+        <td>${esc(x.campaigns == null ? '—' : x.campaigns)}</td><td>${esc(x.pending == null ? '—' : x.pending)}</td><td>${esc(x.published == null ? '—' : x.published)}</td><td>${esc('₹' + Number(x.ai_inr_month || 0).toFixed(2))}</td>
+        <td><small>${esc(x.stats === false ? x.error : x.last_error)}</small></td>
+        <td class="acts"><button class="btn btn-ghost" type="button" data-mk="status" data-w="${num(x.w)}">${esc(x.status === 'suspended' ? 'Reactivate' : 'Suspend')}</button>
+          <button class="btn btn-ghost" type="button" data-mk="credits" data-w="${num(x.w)}">Credits</button>
+          <button class="btn btn-ghost" type="button" data-mk="errors" data-w="${num(x.w)}">Errors</button>
+          <button class="btn btn-ghost" type="button" data-mk="content" data-w="${num(x.w)}">Open content</button>
+          <button class="btn btn-ghost" type="button" data-mk="delete" data-w="${num(x.w)}">Delete…</button></td></tr>`);
+      const gone = list.map(x => `<tr><td>${num(x.w)}</td><td>${esc(x.name)}<br><small>${esc(x.email)}</small></td><td>${esc(x.plan || '—')}</td><td>${esc(day(x.deleted_at))}</td><td><small>The final copy is kept 30 days, then purged.</small></td></tr>`);
+      panel.innerHTML = `<form id="mk-filter" class="admin-bar"><select name="state"><option value="" ${deleted ? '' : 'selected'}>Active and suspended</option><option value="deleted" ${deleted ? 'selected' : ''}>Deleted</option></select>
+          <button class="btn btn-ghost" type="submit">Show</button><span>${num(list.length)} workspaces</span></form>`
+        + (deleted ? table(['ID', 'Customer', 'Plan', 'Deleted', ''], gone)
+          : table(['ID', 'Workspace', 'Plan', 'Credits', 'Status', 'Storage', 'Websites', 'Meta', 'YouTube', 'Campaigns', 'Pending', 'Published', 'AI this month', 'Last error', ''], live)
+          + '<p><small>Counts only. Content stays hidden until you open it with a written reason; the member is told.</small></p>')
+        + (!ps ? '' : `<h3>Platform (all customers)</h3><p><small>These apply to every customer workspace. Keep the review flags on pending until Meta and Google approve the apps.</small></p>
+        <form id="mk-platform" class="form"><label>Meta review <select name="mkt_meta_review">${['pending', 'approved'].map(v => `<option ${ps.mkt_meta_review === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+        <label>Google review <select name="mkt_google_review">${['pending', 'approved'].map(v => `<option ${ps.mkt_google_review === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+        <label>YouTube daily units (1000 to 1000000) <input name="mkt_yt_units_day" type="number" value="${esc(ps.mkt_yt_units_day)}"></label>
+        <label>Uploads a day kept for the owner (0 to 6) <input name="mkt_yt_owner_share" type="number" value="${esc(ps.mkt_yt_owner_share)}"></label>
+        <label class="chk"><input type="checkbox" name="mkt_meta_insight_scopes" ${ps.mkt_meta_insight_scopes === '1' ? 'checked' : ''}> Ask for Meta insight permissions (only after Meta approves them)</label>
+        <button class="btn btn-primary" type="submit">Save platform settings</button></form>`);
+      submit($('#mk-filter'), async f => tabs.marketing(f.state.value));
+      if (ps) submit($('#mk-platform'), async f => {
+        const r = await api('mkt-platform', { mkt_meta_review: f.mkt_meta_review.value, mkt_google_review: f.mkt_google_review.value, mkt_yt_units_day: f.mkt_yt_units_day.value,
+          mkt_yt_owner_share: f.mkt_yt_owner_share.value, mkt_meta_insight_scopes: f.mkt_meta_insight_scopes.checked ? '1' : '0' });
+        done(r, 'Platform settings saved.');
+      });
+      panel.querySelectorAll('[data-mk]').forEach(b => click(b, async () => {
+        const ws = list.find(x => String(x.w) === b.dataset.w); if (!ws) return;
+        const act = b.dataset.mk;
+        if (act === 'status') { if (done(await api('mkt-ws-status', { w: ws.w, status: ws.status === 'suspended' ? 'active' : 'suspended' }), ws.status === 'suspended' ? 'Workspace reactivated.' : 'Workspace suspended.')) back(); }
+        else if (act === 'credits') userDetail(ws.user_id);
+        else if (act === 'errors') {
+          const e = await api('mkt-ws-errors?w=' + encodeURIComponent(ws.w)); if (!e.ok) { msg(e.msg, 'err'); return; }
+          panel.innerHTML = '<p><button class="btn btn-ghost" id="mk-back" type="button">&larr; All workspaces</button></p><h3>Errors: ' + esc(ws.name) + ' <small>last 30 days</small></h3>'
+            + table(['When', 'Source', 'What', 'Error'], (e.errors || []).map(r => `<tr><td>${stamp(r.at)}</td><td>${esc(r.source)}</td><td>${esc(r.what)}</td><td><small>${esc(r.error)}</small></td></tr>`));
+          $('#mk-back').onclick = back;
+        } else if (act === 'content') {
+          const reason = prompt('Why do you need to see the content of "' + ws.name + '"? (10 to 180 characters. This is logged and the member is told.)');
+          if (reason === null) return;
+          const why = reason.trim();
+          if (why.length < 10 || why.length > 180) { msg('Give a reason of 10 to 180 characters. Nothing was opened.', 'err'); return; }
+          const c = await api('mkt-content-open', { w: ws.w, reason: why }); if (!c.ok) { msg(c.msg, 'err'); return; }
+          const showList = () => {
+            panel.innerHTML = '<p><button class="btn btn-ghost" id="mk-back" type="button">&larr; All workspaces</button></p><h3>Content: ' + esc(ws.name) + '</h3><p><small>Read-only. This view was logged and the member will see it.</small></p>'
+              + table(['#', 'Name', 'Status', 'Version', 'Pieces', 'Created', ''], (c.campaigns || []).map(r => `<tr><td>${num(r.id)}</td><td>${esc(r.name)}</td><td>${esc(r.status)}</td><td>${esc('v' + r.current_version)}</td><td>${num(r.pieces)}</td><td>${stamp(r.created_at)}</td><td><button class="btn btn-ghost" type="button" data-c="${num(r.id)}">View</button></td></tr>`));
+            $('#mk-back').onclick = back;
+            panel.querySelectorAll('[data-c]').forEach(v => click(v, async () => {
+              const d = await api('mkt-content-campaign?w=' + encodeURIComponent(ws.w) + '&id=' + encodeURIComponent(v.dataset.c)); if (!d.ok) { msg(d.msg, 'err'); return; }
+              const cp = d.campaign || {};
+              panel.innerHTML = '<p><button class="btn btn-ghost" id="mk-back2" type="button">&larr; Campaigns</button></p><h3>' + esc(cp.name) + ' <small>#' + num(cp.id) + ' &middot; ' + esc(cp.status) + '</small></h3><p><small>Read-only.</small></p>'
+                + (d.versions || []).map(ver => `<h4>Version ${num(ver.n)}: ${esc(ver.status)}</h4><p>${esc(ver.summary || '')}</p>`
+                  + table(['Platform', 'Format', 'Hook', 'Caption', 'Hashtags', 'CTA', 'Status'], (ver.pieces || []).map(p => `<tr><td>${esc(p.platform)}</td><td>${esc(p.format)}</td><td>${esc(p.hook)}</td><td>${esc(p.caption)}</td><td>${esc(p.hashtags)}</td><td>${esc(p.cta)}</td><td>${esc(p.status)}</td></tr>`))).join('');
+              $('#mk-back2').onclick = showList;
+            }));
+          };
+          showList();
+        } else if (act === 'delete') {
+          if (!confirm('Delete the marketing workspace "' + ws.name + '" for ' + ws.email + '? A final copy is kept for 30 days. Purchased credits stay on the account.')) return;
+          const typed = prompt('Second confirmation. Type the workspace name (' + ws.name + ') to delete it:');
+          if (typed === null) return;
+          if (typed.trim() !== ws.name) { msg('Name did not match. Nothing was deleted.', 'err'); return; }
+          if (done(await api('mkt-ws-delete', { w: ws.w, confirm: typed }), 'Workspace deleted. The final copy is kept 30 days.')) back();
+        }
+      }));
+    },
     async logins(q = '') {
       const j = await api('logins?q=' + encodeURIComponent(q));
       panel.innerHTML = `<form id="lg-form" class="admin-bar"><input name="q" placeholder="Filter by email" value="${esc(q)}"><button class="btn btn-ghost" type="submit">Filter</button><span>${num((j.logins || []).length)} rows</span></form>`

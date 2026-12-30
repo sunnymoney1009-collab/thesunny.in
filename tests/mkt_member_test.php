@@ -178,3 +178,58 @@ function test_onboard_expired_without_workspace_message() {
   $r = mkt_mcall('POST /api/mkt/my/onboard', ['business_name' => 'AB', 'category' => 'Retail', 'country' => 'India', 'website_url' => 'abc.com']);
   assert_eq(403, $r['_status']); assert_eq('Please renew your plan to set up a workspace.', $r['msg']);
 }
+
+// ---- M6 task 2: member deletes own workspace; admin-viewed notice ----
+function mkt_wsdel_setup(string $email = 'a@x.in', string $name = 'A Co'): array {
+  $a = mkt_test_member($email); $w = mkt_ws_create($a['id'], $name); unset($_GET['ws']);
+  return [$a, $w];
+}
+function test_member_ws_delete_needs_exact_name() {
+  $b = mkt_test_member('b@x.in'); mkt_ws_create($b['id'], 'B Co');
+  [$a, $w] = mkt_wsdel_setup();
+  foreach (['a co', '', 'B Co'] as $bad) {
+    $r = mkt_mcall('POST /api/mkt/my/workspace-delete', ['confirm' => $bad]);
+    assert_eq(422, $r['_status']); assert_eq('Type your workspace name exactly to delete it.', $r['msg']);
+  }
+  assert_eq(422, mkt_mcall('POST /api/mkt/my/workspace-delete', ['confirm' => ['A Co']])['_status']);
+  assert_eq(1, count(mkt_ws_list($a['id'])));
+  $r = mkt_mcall('POST /api/mkt/my/workspace-delete', ['confirm' => '  A Co  ']);
+  assert_eq(200, $r['_status']); assert_eq(true, $r['ok']);
+  $st = db()->prepare('SELECT status FROM mkt_workspaces WHERE id = ?'); $st->execute([$w]); assert_eq('deleted', $st->fetchColumn());
+  $GLOBALS['TS_BODY'] = [];
+  [$c, $d] = mkt_capture(routes()['GET /api/mkt/my/workspaces']);
+  assert_eq(200, $c); assert_eq([], $d['workspaces']);
+  $n = db()->prepare("SELECT COUNT(*) FROM audit_log WHERE actor = ? AND target LIKE ?"); $n->execute(['user:' . $a['id'], "w$w%"]);
+  assert_true((int)$n->fetchColumn() >= 1);
+}
+function test_member_ws_delete_read_only_allowed() {
+  [$a, $w] = mkt_wsdel_setup();
+  db()->prepare('UPDATE users SET trial_ends = ? WHERE id = ?')->execute([now() - 10, $a['id']]);
+  assert_eq(true, mkt_member_read_only($a['id'], $w));
+  $r = mkt_mcall('POST /api/mkt/my/workspace-delete', ['confirm' => 'A Co']);
+  assert_eq(200, $r['_status']); assert_eq(true, $r['ok']);
+}
+function test_member_ws_delete_csrf() {
+  [$a, $w] = mkt_wsdel_setup(); unset($GLOBALS['TS_HEADERS_IN']['X-CSRF']);
+  assert_eq(403, mkt_mcall('POST /api/mkt/my/workspace-delete', ['confirm' => 'A Co'])['_status']);
+  assert_eq(1, count(mkt_ws_list($a['id'])));
+}
+function test_member_ws_delete_rate() {
+  [$a, $w] = mkt_wsdel_setup();
+  for ($i = 0; $i < 5; $i++) assert_eq(422, mkt_mcall('POST /api/mkt/my/workspace-delete', ['confirm' => 'nope'])['_status']);
+  assert_eq(429, mkt_mcall('POST /api/mkt/my/workspace-delete', ['confirm' => 'A Co'])['_status']);
+  assert_eq(1, count(mkt_ws_list($a['id'])));
+}
+function test_overview_admin_viewed_at() {
+  [$a, $w] = mkt_wsdel_setup();
+  $GLOBALS['TS_BODY'] = [];
+  $ov = fn() => mkt_capture(routes()['GET /api/mkt/my/overview'])[1];
+  $r = $ov(); assert_eq(true, array_key_exists('admin_viewed_at', $r)); assert_eq(null, $r['admin_viewed_at']);
+  audit('admin:1', 'mkt-content-view', 'w' . ($w + 10) . ': other workspace');
+  audit('admin:1', 'mkt-content-view', 'w' . ($w * 10 + 1) . ': prefix lookalike');
+  audit('admin:1', 'mkt-content-view', "w{$w}1: same prefix");
+  assert_eq(null, $ov()['admin_viewed_at']);
+  audit('admin:1', 'mkt-content-view', "w$w: support ticket 12");
+  $at = (int)db()->query("SELECT at FROM audit_log WHERE target = 'w$w: support ticket 12'")->fetchColumn();
+  assert_eq($at, $ov()['admin_viewed_at']);
+}

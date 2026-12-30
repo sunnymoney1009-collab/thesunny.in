@@ -359,8 +359,17 @@ function mkt_member_mydata_list(array $g): array {
   $r = $q !== '' ? ['ok' => true] + mydata_search($q) : mydata_list();
   return $r + ['usage' => mydata_ws_usage_bytes(), 'cap' => mkt_ws_storage_mb() * 1048576, 'categories' => MKT_NOTE_CATEGORIES];
 }
-function mkt_member_mydata_note(array $g): array { return mydata_note_save(body()); }
-function mkt_member_mydata_note_delete(array $g): array { return mydata_note_delete((int)(body()['id'] ?? 0)); }
+// Member routes: an id that is not in the member's workspace answers 404 (spec 6.11); the owner routes keep their 200 ok:false.
+function mkt_member_mydata_note(array $g): array {
+  $in = body(); $id = (int)($in['id'] ?? 0);
+  if ($id > 0 && !mkt_row('SELECT id FROM mydata_notes WHERE id = ?', [$id])) json_out(['ok' => false, 'msg' => 'Note not found.'], 404);
+  return mydata_note_save($in);
+}
+function mkt_member_mydata_note_delete(array $g): array {
+  $id = (int)(body()['id'] ?? 0);
+  if (!mkt_row('SELECT id FROM mydata_notes WHERE id = ?', [$id])) json_out(['ok' => false, 'msg' => 'Note not found.'], 404);
+  return mydata_note_delete($id);
+}
 function mkt_member_mydata_upload(array $g): array {
   $key = 'mkt-upload:w' . mkt_ws_current();
   if (rate_count($key, 3600) >= 30) json_out(['ok' => false, 'msg' => 'Too many uploads. Please wait a while.'], 429);
@@ -369,6 +378,8 @@ function mkt_member_mydata_upload(array $g): array {
 }
 function mkt_member_mydata_file_delete(array $g): array {
   $in = body(); $id = (int)($in['id'] ?? 0);
+  $tbl = ['video' => 'mydata_videos', 'file' => 'mydata_files'][$in['type'] ?? ''] ?? null;
+  if ($tbl !== null && !mkt_row("SELECT id FROM $tbl WHERE id = ?", [$id])) json_out(['ok' => false, 'msg' => 'File not found.'], 404);
   return ($in['type'] ?? '') === 'video' ? mydata_video_delete($id) : (($in['type'] ?? '') === 'file' ? mydata_file_delete($id) : mkt_admin_fail('File not found.'));
 }
 function mkt_member_mydata_file(array $g): array {

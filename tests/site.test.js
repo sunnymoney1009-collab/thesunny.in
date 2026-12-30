@@ -291,7 +291,7 @@ test('marketing-agent page is noindex and loads mkt.js', () => {
 });
 
 test('marketing-agent page loads mkt.js v21.5 with connections, My Data and posting status', () => {
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.11"/);
   const js = read('js/mkt.js');
   for (const s of ['oauth/meta/start', 'oauth/google/start', 'mydata-upload', 'pub-retry', 'pub-cancel', 'Check this', 'My Data', 'Posted this month', 'Copy caption'])
     assert.ok(js.includes(s), s);
@@ -313,8 +313,8 @@ test('member marketing dashboard page', () => {
   const h = read('marketing-agent/dashboard/index.html');
   assert.match(h, /<meta name="robots" content="noindex, nofollow">/);
   assert.match(h, /data-mode="member"/);
-  assert.match(h, /\/js\/mkt\.js\?v=21\.10"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
+  assert.match(h, /\/js\/mkt\.js\?v=21.11"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.11"/);
   const js = read('js/mkt.js');
   for (const s of ["'/api/mkt/my/'", "'onboard'", "'workspaces'", 'Not verified yet', 'Software & IT']) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
@@ -325,8 +325,8 @@ test('member dashboard M2 tabs', () => {
   const js = read('js/mkt.js');
   for (const s of ["'brand'", "'websites'", "'website-verify'", "'kb-refresh'", "'mydata-upload'", 'thesunny-verify', '.docx', "type: 'color'", "'mydata-file'"]) assert.ok(js.includes(s), s);
   assert.doesNotMatch(js, /innerHTML/);
-  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
-  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.10"/);
+  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21.11"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21.11"/);
 });
 
 test('admin credit note field says it is shown only to admins', () => {
@@ -357,4 +357,12 @@ test('legal pages keep their own Last updated line', () => {
   assert.ok(read('terms.html').includes('Last updated: 20 December 2026 (accounts, plans &amp; online payment added)'), 'terms keeps its old line');
   assert.ok(read('privacy.html').includes('Last updated: 30 December 2026 (AI Marketing Agent and social accounts added)'));
   assert.ok(read('data-deletion.html').includes('Last updated: 30 December 2026</small>'), 'data-deletion has no note');
+});
+
+test('admin page has a Marketing tab between Reports and Logins and loads admin.js v21.2', () => {
+  const h = read('admin.html');
+  assert.match(h, /data-tab="reports">Reports<\/button><button class="btn btn-ghost" data-tab="marketing">Marketing<\/button><button class="btn btn-ghost" data-tab="logins"/);
+  assert.match(h, /\/js\/admin\.js\?v=21\.2"/);
+  assert.match(read('marketing-agent/index.html'), /\/js\/mkt\.js\?v=21\.11"/);
+  assert.match(read('marketing-agent/dashboard/index.html'), /\/js\/mkt\.js\?v=21\.11"/);
 });

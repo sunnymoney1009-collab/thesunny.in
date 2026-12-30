@@ -25,6 +25,7 @@
   const istInput = ts => ts ? new Date((ts + 19800) * 1000).toISOString().slice(0, 16) : '';
   const fromIst = v => v ? v.replace('T', ' ') : '';
 
+  let signedOut = false; // a 401 from any call: only the login note shows
   const api = async (path, data) => {
     const opt = { method: data ? 'POST' : 'GET', headers: {}, credentials: 'same-origin' };
     if (csrf) opt.headers['X-CSRF'] = csrf;
@@ -33,7 +34,7 @@
     let r;
     try { r = await fetch(BASE + path, opt); } catch { return { ok: false, msg: 'Network error. Please try again.' }; }
     const j = await r.json().catch(() => ({ ok: false, msg: r.status === 413 ? 'File too large.' : 'Bad reply from the server.' }));
-    if (r.status === 401) { app.hidden = true; document.getElementById('mkt-login').hidden = false; }
+    if (r.status === 401) { signedOut = true; app.hidden = true; document.getElementById('mkt-login').hidden = false; }
     return j;
   };
   const guarded = async (btn, fn) => { if (btn.disabled) return; btn.disabled = true; try { await fn(); } finally { btn.disabled = false; } };
@@ -395,7 +396,6 @@
       const text = (k, label, type) => { const i = h('input', { type: type || 'text', name: k, style: 'width:100%' }); i.value = s[k] ?? ''; inputs[k] = i; return field(label, i); };
       const sel = (k, label, opts) => { const e = h('select', { name: k }, opts.map(o => h('option', { value: o }, o))); e.value = s[k]; inputs[k] = e; return field(label, e); };
       const check = (k, label) => { const i = h('input', { type: 'checkbox', name: k, checked: s[k] !== '0' }); inputs[k] = i; return h('label', { style: 'display:block;margin:6px 0' }, i, ' ' + label); };
-      const check1 = (k, label) => { const i = h('input', { type: 'checkbox', name: k, checked: s[k] === '1' }); inputs[k] = i; return h('label', { style: 'display:block;margin:6px 0' }, i, ' ' + label); };
       const secret = (k, label) => { const i = h('input', { type: 'password', name: k, autocomplete: 'off', placeholder: s[k + '_set'] ? 'Saved — type a new key to replace it' : 'Not set', style: 'width:100%' }); inputs[k] = i; return field(label, i); };
       const form = h('form', { novalidate: true },
         text('owner_emails', 'Owner email addresses (comma separated, 1 to 5)'),
@@ -407,10 +407,7 @@
         h('h3', {}, 'Content sources'), h('p', {}, h('small', {}, 'What the agent may read when it plans a campaign. A command mail can narrow this for one campaign.')),
         check('src_site', 'Website'), check('src_social', 'Old posts (style only)'), check('src_manual', 'My Data'),
         cj.ok ? connectionsCard(cj, () => tabs.settings[1]()) : h('p', {}, cj.msg || 'Could not load connections.'),
-        h('h3', {}, 'Platform (all customers)'), h('p', {}, h('small', {}, 'These apply to every customer workspace. Keep the review flags on pending until Meta and Google approve the apps.')),
-        sel('mkt_meta_review', 'Meta review (pending or approved)', ['pending', 'approved']), sel('mkt_google_review', 'Google review (pending or approved)', ['pending', 'approved']),
-        text('mkt_yt_units_day', 'YouTube daily units (1000 to 1000000)', 'number'), text('mkt_yt_owner_share', 'Uploads a day kept for the owner (0 to 6)', 'number'),
-        check1('mkt_meta_insight_scopes', 'Ask for Meta insight permissions (only after Meta approves them)'),
+        h('p', {}, h('small', {}, 'Platform settings for all customers are in Admin → Marketing.')),
         h('h3', {}, 'API keys (write-only)'), secret('anthropic_key', 'Anthropic key'), secret('openai_key', 'OpenAI key'), secret('gemini_key', 'Gemini key'),
         h('button', { type: 'submit', class: 'btn btn-primary' }, 'Save settings'));
       form.addEventListener('submit', async e => {
@@ -463,6 +460,21 @@
     } else if (r.need === 'plan') put(box, h('p', {}, 'Monthly reports come with the Pro and Business plans.'), h('a', { href: '/plans.html', class: 'btn btn-ghost' }, 'See plans'));
     else put(box, h('p', {}, r.msg || 'Could not load the report.'));
   };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const istDay = ts => { const d = new Date((Number(ts) + 19800) * 1000); return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+  // member: delete the whole workspace (typed name). The final copy is kept 30 days; purchased credits are per account and stay.
+  const deleteBlock = name => {
+    const typed = h('input', { type: 'text', maxLength: 120, placeholder: name, style: 'width:100%' });
+    return h('div', { class: 'glass panel', style: 'margin:16px 0' }, h('h3', {}, 'Delete this workspace'),
+      h('p', {}, 'This removes your brand, websites, campaigns, media and My Data. A final copy is kept 30 days, then erased. Purchased credits stay on your account.'),
+      field('Type the workspace name (' + name + ') to confirm', typed),
+      h('div', { class: 'btn-row' }, button('Delete this workspace', async () => {
+        if (typed.value.trim() !== name) { say('The name did not match. Nothing was deleted.', false); return; }
+        if (!confirm('Delete the workspace "' + name + '"? This cannot be undone.')) return;
+        const r = await api('workspace-delete', { confirm: typed.value });
+        if (r.ok) location.reload(); else say(r.msg || 'Could not delete the workspace.', false);
+      })));
+  };
   const memberTabs = {
     overview: ['Overview', async () => {
       const j = await api('overview'); clear(panel);
@@ -472,6 +484,7 @@
       const conn = [c.meta ? 'Facebook / Instagram' : null, c.google ? 'YouTube' : null].filter(Boolean);
       readOnly = !!j.read_only;
       if (j.read_only) panel.append(noteBox('Your plan is read-only right now. You can look around, but nothing new can be created.', '#f59e0b', 'rgba(245,158,11,.18)'));
+      if (j.admin_viewed_at) panel.append(noteBox('Admin viewed your workspace on ' + istDay(j.admin_viewed_at), '#3b82f6', 'rgba(59,130,246,.15)'));
       panel.append(h('h3', {}, (j.ws && j.ws.name) || b.name || 'Your workspace'),
         h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px' },
           tile('Business', b.name || '—', [b.category, b.country].filter(Boolean).join(' · ')),
@@ -482,6 +495,7 @@
           tile('Credits', String(j.credits), j.credits < 0 ? 'Buy credits to continue.' : null), tile('Plan', planText(j.access))));
       const rep = h('div', { class: 'glass panel', style: 'margin:16px 0' }); panel.append(rep);
       await drawReport(rep, '');
+      panel.append(deleteBlock((j.ws && j.ws.name) || b.name || ''));
     }],
     campaigns: ['Campaigns', async () => {
       const j = await api('campaigns'); clear(panel);
@@ -715,13 +729,18 @@
 
   const memberInit = async () => {
     let me;
-    try { const r = await fetch('/api/me', { credentials: 'same-origin' }); me = r.status === 401 ? { ok: false } : await r.json(); } catch { me = { ok: false }; }
+    try { const r = await fetch('/api/me', { credentials: 'same-origin' }); me = r.status === 401 ? { ok: false } : await r.json(); } catch { me = { ok: false, net: true }; }
+    if (me.net) { app.hidden = false; clear(tabsEl); clear(panel).append(h('p', {}, 'Could not reach thesunny.in. Check your connection and reload.')); return; }
     if (!me.ok) { document.getElementById('mkt-login').hidden = false; return; }
     csrf = me.csrf;
     const w = await api('workspaces');
+    if (signedOut) return;
     if (!w.ok) { app.hidden = false; clear(panel).append(h('p', {}, w.msg || 'Could not load your workspaces.')); return; }
     if (!(w.workspaces || []).length) { onboarding(); return; }
-    const ov = await api('overview'); readOnly = !!(ov && ov.read_only);
+    const ov = await api('overview');
+    if (signedOut) return;
+    if (ov && ov.need === 'onboarding') { onboarding(); return; }
+    readOnly = !!(ov && ov.read_only);
     app.hidden = false;
     const hk = String(location.hash || '').replace(/^#/, '');
     const cm = /^connections\?(connected|connect_error)=([a-z_]+)$/.exec(hk);

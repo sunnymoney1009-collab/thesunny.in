@@ -175,6 +175,30 @@ function mkt_settings_get(): array {
   return ['ok' => true, 'settings' => $s];
 }
 
+// The five platform-wide knobs (workspace 0). Returns ['ok' => true, 'set' => [k => v]] or ['ok' => false, 'msg' => ...]; only keys present in $in are checked.
+function mkt_platform_validate(array $in): array {
+  $has = fn(string $k) => array_key_exists($k, $in);
+  $w = [];
+  foreach (['mkt_meta_review', 'mkt_google_review'] as $k) {
+    if (!$has($k)) continue;
+    if (!is_string($in[$k]) || !in_array($in[$k], ['pending', 'approved'], true)) return mkt_admin_fail("$k must be pending or approved.");
+    $w[$k] = $in[$k];
+  }
+  foreach (['mkt_yt_units_day' => [1000, 1000000], 'mkt_yt_owner_share' => [0, 6]] as $k => [$lo, $hi]) {
+    if (!$has($k)) continue;
+    $v = $in[$k];
+    if (!(is_int($v) || (is_string($v) && preg_match('/^\d{1,7}$/', $v))) || (int)$v < $lo || (int)$v > $hi) return mkt_admin_fail("$k must be a whole number from $lo to $hi.");
+    $w[$k] = (string)(int)$v;
+  }
+  if ($has('mkt_meta_insight_scopes')) {
+    $v = $in['mkt_meta_insight_scopes'];
+    if ($v === true || $v === 1 || $v === '1') $w['mkt_meta_insight_scopes'] = '1';
+    elseif ($v === false || $v === 0 || $v === '0') $w['mkt_meta_insight_scopes'] = '0';
+    else return mkt_admin_fail('mkt_meta_insight_scopes must be 1 or 0.');
+  }
+  return ['ok' => true, 'set' => $w];
+}
+
 function mkt_settings_save(array $in): array {
   $has = fn(string $k) => array_key_exists($k, $in);
   $str = fn(string $k, int $max = 200) => trim(mb_substr(is_scalar($in[$k] ?? null) ? (string)$in[$k] : '', 0, $max));
@@ -216,23 +240,9 @@ function mkt_settings_save(array $in): array {
     elseif ($v === false || $v === 0 || $v === '0') $w[$k] = '0';
     else return mkt_admin_fail("$k must be 1 or 0.");
   }
-  foreach (['mkt_meta_review', 'mkt_google_review'] as $k) {
-    if (!$has($k)) continue;
-    if (!is_string($in[$k]) || !in_array($in[$k], ['pending', 'approved'], true)) return mkt_admin_fail("$k must be pending or approved.");
-    $w[$k] = $in[$k];
-  }
-  foreach (['mkt_yt_units_day' => [1000, 1000000], 'mkt_yt_owner_share' => [0, 6]] as $k => [$lo, $hi]) {
-    if (!$has($k)) continue;
-    $v = $in[$k];
-    if (!(is_int($v) || (is_string($v) && preg_match('/^\d{1,7}$/', $v))) || (int)$v < $lo || (int)$v > $hi) return mkt_admin_fail("$k must be a whole number from $lo to $hi.");
-    $w[$k] = (string)(int)$v;
-  }
-  if ($has('mkt_meta_insight_scopes')) {
-    $v = $in['mkt_meta_insight_scopes'];
-    if ($v === true || $v === 1 || $v === '1') $w['mkt_meta_insight_scopes'] = '1';
-    elseif ($v === false || $v === 0 || $v === '0') $w['mkt_meta_insight_scopes'] = '0';
-    else return mkt_admin_fail('mkt_meta_insight_scopes must be 1 or 0.');
-  }
+  $pv = mkt_platform_validate($in);
+  if (!$pv['ok']) return $pv;
+  $w += $pv['set'];
   foreach (['brand_line', 'contact_line'] as $k) if ($has($k)) $w[$k] = $str($k, 200);
   $secrets = [];
   foreach (MKT_SECRETS as $k) {

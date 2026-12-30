@@ -37,6 +37,31 @@ function test_worker_round_runs_each_workspace_job_in_its_db() {
   } finally { wws_done($f); }
 }
 
+function test_worker_stops_workspace_deleted_mid_round() {
+  foreach (['deleted', 'suspended'] as $to) {
+    $f = wws_app_db([1 => 'active', 2 => 'active']);
+    $calls = wws_fake();
+    try {
+      mkt_ws_use(1); job_add('mydata_pdf', ['file_id' => 1]); job_add('mydata_pdf', ['file_id' => 2]);
+      mkt_ws_use(2); job_add('mydata_pdf', ['file_id' => 3]); job_add('mydata_pdf', ['file_id' => 4]); mkt_ws_use(0);
+      $first = true;
+      $GLOBALS['MKT_DISPATCH_FAKE'] = function (string $fn, array $args) use ($calls, $to, &$first) {
+        $calls[] = [$fn, mkt_ws_current()];
+        if ($first && mkt_ws_current() === 1) { // the workspace is deleted/suspended while its first job runs
+          $first = false;
+          $p = new PDO('sqlite:' . getenv('TS_APP_DB')); $p->exec("UPDATE mkt_workspaces SET status = '$to' WHERE id = 1");
+        }
+        return ['changed' => 0, 'total' => 0, 'skipped' => 0];
+      };
+      mkt_ws_use(1); $q0 = (int)mkt_db()->query("SELECT COUNT(*) FROM jobs WHERE status = 'queued'")->fetchColumn(); mkt_ws_use(0);
+      mkt_worker_round(2);
+      assert_eq([['mydata_pdf', 1], ['mydata_pdf', 2], ['mydata_pdf', 2]], $calls->getArrayCopy(), "$to: w1 stops after its running job, w2 still runs both");
+      mkt_ws_use(1);
+      assert_eq($q0 - 1, (int)mkt_db()->query("SELECT COUNT(*) FROM jobs WHERE status = 'queued'")->fetchColumn(), "$to: second job not claimed");
+    } finally { wws_done($f); }
+  }
+}
+
 function test_member_job_kind_guard() {
   $f = wws_app_db([1 => 'active']);
   $calls = wws_fake();

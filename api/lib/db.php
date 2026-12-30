@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS mkt_oauth_states (hash TEXT PRIMARY KEY, w INTEGER NO
 CREATE TABLE IF NOT EXISTS mkt_meta_users (fb_user_id TEXT NOT NULL, w INTEGER NOT NULL, PRIMARY KEY (fb_user_id, w));
 CREATE TABLE IF NOT EXISTS mkt_deletions (code TEXT PRIMARY KEY, at INTEGER NOT NULL, workspaces INTEGER NOT NULL, status TEXT NOT NULL);
 SQL);
+  foreach (["lapsed_at", "lapse_warned_at", "purged_at"] as $c) add_column_once($db, "mkt_workspaces", $c, "INTEGER"); // M6: lapse clock, 180-day warning, purge time
 }
 
 // M3: marketing plan limits, credit ledger and credit orders. Additive only.

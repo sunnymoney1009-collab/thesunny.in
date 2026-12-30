@@ -77,6 +77,7 @@
     if (a.state === 'trial' || a.state === 'active') return `<a class="btn btn-primary" href="${esc(openHref(p))}">Open →</a>`;
     if (a.state === 'none' && a.can_activate) return `<button class="btn btn-primary" type="button" data-activate="${esc(p.slug)}">Start 90-day trial</button>`;
     if (a.state === 'revoked') return '<a class="btn btn-ghost" href="#tickets">Contact support</a>';
+    if (a.state === 'expired' && p.open_url) return `<a class="btn btn-ghost" href="${esc(p.open_url)}">Open (read-only) →</a>`; // read-only view and download (spec 6.2); plans are linked from the dashboard
     return '<a class="btn btn-ghost" href="/plans.html">Upgrade →</a>';
   };
   const renderSoftware = () => {

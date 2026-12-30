@@ -317,8 +317,7 @@ function mkt_insights_schedule(): bool {
   return true;
 }
 
-// Member workspaces (w > 0) may only run these kinds. notify_fail stays refused (member failures show on the dashboard).
-const MKT_MEMBER_JOB_KINDS = ['kb_refresh', 'mydata_pdf', 'make_brief', 'render_piece', 'send_approval', 'reply', 'revise', 'publish', 'social_import', 'insights'];
+// MKT_MEMBER_JOB_KINDS (the kinds a member workspace may run) lives in api/lib/mkt_jobs.php: the web job-retry route reads it too.
 
 // Workspace 0 may run everything; a member job of any other kind is refused before dispatch.
 function mkt_member_job_allowed(array $job): bool {
@@ -353,6 +352,18 @@ function mkt_worker_workspaces(): array {
   return $ids;
 }
 
+// True while the workspace is still 'active' in the app DB. Read fresh before every member job claim, so a delete or
+// suspend in the middle of a round stops further work at once. Unreadable app DB: not active (fail closed).
+function mkt_worker_ws_active(int $w): bool {
+  if ($w === 0) return true;
+  try {
+    $app = mkt_app_pdo();
+    $st = $app->prepare('SELECT status FROM mkt_workspaces WHERE id = ?'); $st->execute([$w]);
+    $s = $st->fetchColumn(); $app = null;
+    return $s === 'active';
+  } catch (Throwable $e) { mkt_log("workspace $w: status unreadable, not claiming: " . mkt_err($e)); return false; }
+}
+
 // One pass over the workspaces: claim and run up to $per_ws jobs in each (the owner keeps MKT_JOBS_PER_ROUND).
 // Each member workspace also gets its publish sweep (orphan re-arm and summary retry when $sweep, run.php's 300 s cadence)
 // and its weekly social import (the owner's sweep and social schedule run from run.php).
@@ -378,6 +389,7 @@ function mkt_worker_round(int $per_ws = 2, bool $sweep = false): int {
           catch (Throwable $e) { mkt_log("workspace $w: insights schedule failed: " . mkt_err($e)); }
         }
         while ($n < $cap && empty($GLOBALS['MKT_STOP'])) {
+          if ($w > 0 && !mkt_worker_ws_active($w)) { mkt_log("workspace $w: no longer active, no more jobs this round"); break; }
           $job = job_claim();
           if (!$job) break;
           mkt_log("job ws$w #" . (int)$job['id'] . ' ' . $job['kind'] . ' start (try ' . ((int)$job['tries'] + 1) . ')');

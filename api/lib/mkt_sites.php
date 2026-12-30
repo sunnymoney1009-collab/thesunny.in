@@ -62,15 +62,15 @@ function mkt_site_verify(int $id): array {
   rate_hit($key);
   $method = null;
   $r = mkt_safe_fetch($s['origin'], $s['origin'], 2097152, null, $moved);
-  if ($moved !== null) { // the redirect is not followed (same origin only): the member adds the address it points to
+  if ($method === null && $moved === null && $r && $r['code'] === 200 && mkt_site_meta_has_token((string)$r['body'], $s['token'])) $method = 'meta';
+  if ($method === null) { // DNS first for a redirected site: a matching TXT proves ownership whatever the home page does
+    $want = 'thesunny-verify=' . $s['token'];
+    foreach (mkt_dns_txt((string)parse_url($s['origin'], PHP_URL_HOST)) as $t) if (hash_equals($want, trim((string)$t, " \t\"")) ) { $method = 'dns'; break; }
+  }
+  if ($method === null && $moved !== null) { // the redirect is not followed (same origin only): the member adds the address it points to
     $msg = kb_redirect_msg($moved);
     $db->prepare('UPDATE websites SET checked_at = ?, last_error = ? WHERE id = ?')->execute([now(), $msg, $id]);
     return ['ok' => false, 'msg' => $msg];
-  }
-  if ($r && $r['code'] === 200 && mkt_site_meta_has_token((string)$r['body'], $s['token'])) $method = 'meta';
-  if ($method === null) {
-    $want = 'thesunny-verify=' . $s['token'];
-    foreach (mkt_dns_txt((string)parse_url($s['origin'], PHP_URL_HOST)) as $t) if (hash_equals($want, trim((string)$t, " \t\"")) ) { $method = 'dns'; break; }
   }
   if ($method === null) {
     $msg = 'We could not find the code on your home page or in your DNS yet.';
@@ -115,8 +115,14 @@ function mkt_member_site_add(array $g): array {
   $urls = preg_split('~\R~', (string)($in['urls'] ?? '')) ?: [];
   return mkt_site_add((string)($in['url'] ?? ''), (string)($in['sitemap_url'] ?? ''), $urls);
 }
-function mkt_member_site_verify(array $g): array { return mkt_site_verify((int)(body()['id'] ?? 0)); }
-function mkt_member_site_delete(array $g): array { return mkt_site_delete((int)(body()['id'] ?? 0)); }
+// A site id that is not in the guard's workspace is 404 (spec 6.11); the owner routes keep their 200 replies.
+function mkt_member_site_id(): int {
+  $id = (int)(body()['id'] ?? 0);
+  if (!mkt_row('SELECT id FROM websites WHERE id = ?', [$id])) json_out(['ok' => false, 'msg' => 'Website not found.'], 404);
+  return $id;
+}
+function mkt_member_site_verify(array $g): array { return mkt_site_verify(mkt_member_site_id()); }
+function mkt_member_site_delete(array $g): array { return mkt_site_delete(mkt_member_site_id()); }
 
 function mkt_url_in_origins(string $u): bool {
   foreach (mkt_kb_origins() as $o) if (str_starts_with($u, $o)) return true;

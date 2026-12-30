@@ -177,3 +177,25 @@ Restore the previous code (same order as deploy).
 
 ### Rollback
 Restore the previous code (same order as deploy). The new tables are simply ignored by the old code.
+
+## M6 and launch — operator notes
+- The owner gets a **Marketing** tab in `/admin`: every customer workspace as counts and statuses (no content), suspend, delete, and a content view that needs a written reason (10 to 180 characters; the member then sees "Admin viewed your workspace on <date>"). The platform knobs moved there from the owner's marketing Settings. Members can delete their own workspace from the dashboard. Workspace 0 (the owner) is untouched by all of it.
+- A deleted workspace keeps a final copy for 30 days in `TS_MKT_TRASH` (default `/var/www/data/mkt-trash`, as `w<N>/db/`, `w<N>/media/`, `w<N>/mydata/`). The daily `api/cron.php` purges copies older than 30 days and sweeps lapsed workspaces (warning mail at 180 days, deletion at 210 days; a renewal clears the clock). Purchased credits are per user and survive a workspace deletion.
+- `data/mkt-trash` sits inside `data/`, which is mounted at `/var/www/data` in `thesunny-php` and `thesunny-mkt` and is never web-served (nginx serves only `www/`, uploads and `mkt-media`).
+- The project row `marketing-agent` stays unpublished (`projects.published = 0`) until the owner decides to launch. Until then only the emails in the app setting `mkt_beta_emails` (comma list) can use the agent.
+- No new tables or compose changes. `nginx.conf` is the M5 one.
+
+### Deploy order (M6), exactly in this order
+1. Back up first, on the server, into `<backup dir>`: the rollback tarball of the deploy dir (`tar czf <backup dir>/pre-m6-<date>.tgz <deploy dir>`), plus `data/app.sqlite`, `data/marketing.sqlite` and the whole `data/mkt/` folder.
+2. Phase 2 checks, so nothing is cut off mid-flight: no versions in status `sent` waiting on a reply for a campaign that is about to be re-sent, and no `posting` rows (`SELECT COUNT(*) FROM publications WHERE status = 'posting'` in `marketing.sqlite` and in each `data/mkt/w<N>.sqlite` must be 0). If one is open, wait a few minutes and check again.
+3. Sync `api/` and `www/` (run `node build.js` first and copy its output), sync `mkt-src/worker/`, then `docker compose build php mkt && docker compose up -d php web mkt`. The worker image bakes `run.php` and `api/lib`, so it must be rebuilt together with the `api/lib` sync. Copy `nginx.conf` (unchanged since M5, copy it anyway so the live file is the repo file), then `docker exec thesunny-web nginx -t && docker restart thesunny-web`.
+4. Create the trash folder: `mkdir -p <deploy dir>/data/mkt-trash && chown 82:82 <deploy dir>/data/mkt-trash && chmod 0750 <deploy dir>/data/mkt-trash` (uid 82 is what both `thesunny-php` and `thesunny-mkt` run as on Alpine; the host's `www-data` is uid 33 and would stop the container creating `w<N>` folders). Check that nginx cannot serve it: a request for `<site url>/mkt-trash/` and for `<site url>/data/mkt-trash/` must be 403 or 404, never a listing.
+5. Run the cron once by hand: `docker exec -u 82 thesunny-php php /var/www/api/cron.php` (`-u 82` so folders it creates under `mkt-trash` are not root-owned). Also change the daily cron line in the host crontab to the same `docker exec -u 82 thesunny-php php /var/www/api/cron.php` at deploy. It must end without a PHP fatal, and `docker logs thesunny-mkt` shows worker rounds without fatals.
+6. Beta access: in owner Settings (app setting `mkt_beta_emails`) add the two test member emails, comma separated. Leave the project unpublished.
+7. Run the two-member isolation script against the live site from your own machine, with the two test members' logins in environment variables (never in a file in the repo): `E2E_BASE=<site url> E2E_A_EMAIL=<a> E2E_A_PASS=<a pass> E2E_B_EMAIL=<b> E2E_B_PASS=<b pass> node tests/e2e-mkt.js`. First give test account B one campaign, one My Data file and one website, so nothing is skipped (a skipped check prints a SKIP line and the last line says how many were skipped). Every line must say PASS and none SKIP (exit code 0); it creates nothing and changes nothing. Then test the owner flow once (mail command, approval mail, approval link), and open `/admin` Marketing to see the two test workspaces.
+8. Rollback: stop `thesunny-mkt` and `thesunny-php`, restore the tarball from step 1 (code), and if the databases must go back as well, restore `data/app.sqlite`, `data/marketing.sqlite` and `data/mkt/` from the same backup. Then start them. M6 adds no tables, so the old code runs on the new data. A workspace deleted meanwhile can be restored from `data/mkt-trash/w<N>/` within 30 days.
+
+### Live checks (M6)
+1. A test member sees only their own workspace; the isolation script is all PASS.
+2. Admin Marketing list shows counts only; the content view asks for a reason and the member then sees the "Admin viewed your workspace" line.
+3. A member deletes a throwaway workspace: it disappears from the list and `data/mkt-trash/w<N>/` holds the copy.
