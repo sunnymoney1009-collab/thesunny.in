@@ -1,6 +1,16 @@
 <?php
 // SQLite storage for the membership platform. File lives outside the web root (TS_DB, default /var/www/data/app.sqlite).
 
+// Begins a write transaction (BEGIN IMMEDIATE) and returns true, or returns false when one is already open on $db.
+// Before PHP 8.4, PDO::inTransaction() does not see a transaction begun with exec('BEGIN ...'), so SQLite's own error is the check.
+function db_begin_immediate(PDO $db): bool {
+  if ($db->inTransaction()) return false;
+  try { $db->exec('BEGIN IMMEDIATE'); return true; }
+  catch (PDOException $e) { if (str_contains($e->getMessage(), 'within a transaction')) return false; throw $e; }
+}
+// ROLLBACK that is a no-op when nothing is open (no PDO::inTransaction() check, see db_begin_immediate).
+function db_rollback_quiet(PDO $db): void { try { $db->exec('ROLLBACK'); } catch (PDOException $e) {} }
+
 function db(): PDO {
   if (!empty($GLOBALS['TS_PDO'])) return $GLOBALS['TS_PDO'];
   $path = getenv('TS_DB') ?: '/var/www/data/app.sqlite';

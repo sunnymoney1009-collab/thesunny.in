@@ -90,8 +90,7 @@ function mkt_balance(int $uid): array {
 
 // Runs $fn in one write transaction; joins the caller's transaction when there is one.
 function mkt_credit_tx(callable $fn): mixed {
-  if (db()->inTransaction()) return $fn();
-  db()->exec('BEGIN IMMEDIATE');
+  if (!db_begin_immediate(db())) return $fn();
   try { $r = $fn(); db()->exec('COMMIT'); return $r; }
   catch (Throwable $e) { try { db()->exec('ROLLBACK'); } catch (PDOException $x) {} throw $e; }
 }

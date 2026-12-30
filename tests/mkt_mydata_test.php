@@ -6,6 +6,7 @@ function mydata_env(): void {
   $GLOBALS['TS_NOW'] = strtotime('2027-01-05 10:00:00 Asia/Kolkata');
   putenv('TS_MKT_MYDATA=' . $GLOBALS['TS_UPL_ROOT'] . '/mydata');
   $media = $GLOBALS['TS_UPL_ROOT'] . '/media'; putenv("TS_MKT_MEDIA=$media");
+  if (!is_dir($media)) mkdir($media, 0777, true); // realpath() of a missing dir is false
 }
 function mydata_tmp(string $bytes): string { $f = $GLOBALS['TS_UPL_ROOT'] . '/src/' . bin2hex(random_bytes(4)); file_put_contents($f, $bytes); return $f; }
 function mydata_png(): string { return render_png(20, 20); }

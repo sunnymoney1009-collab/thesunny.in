@@ -92,7 +92,7 @@ function act_do(string $tok, string $note = '', string $ip = '', string $actor =
     if ($action === 'reject') $db->prepare("UPDATE campaigns SET status = 'rejected' WHERE id = ?")->execute([$r['cid']]);
     if ($action === 'changes') job_add('revise', ['version_id' => (int)$r['vid'], 'note' => $note]);
     $db->exec('COMMIT');
-  } catch (Throwable $e) { if ($db->inTransaction()) $db->exec('ROLLBACK'); throw $e; }
+  } catch (Throwable $e) { db_rollback_quiet($db); throw $e; }
 
   // the decision is committed: a busy app.sqlite must not turn it into an error page
   try { audit($actor, 'mkt-' . $action, 'version=' . (int)$r['vid']); } catch (Throwable $e) {

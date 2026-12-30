@@ -99,7 +99,7 @@ function pub_claim(int $pub_id): ?array {
     }
     $db->exec('COMMIT');
     return $out;
-  } catch (Throwable $e) { if ($db->inTransaction()) $db->exec('ROLLBACK'); throw $e; }
+  } catch (Throwable $e) { db_rollback_quiet($db); throw $e; }
 }
 
 function pub_done(int $pub_id, string $remote_id, string $permalink, string $note = ''): void {
