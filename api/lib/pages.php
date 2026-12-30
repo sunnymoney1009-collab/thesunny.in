@@ -4,7 +4,7 @@
 // Task 3 adds /p/<slug> to it.
 
 // Card icon used until a logo is uploaded.
-const LOGO_EMOJI = ['gst-bill' => '🧾', 'tally-web' => '📒', 'hrms' => '👥', 'endosmart-erp' => '🏭', 'tview' => '📈',
+const LOGO_EMOJI = ['gst-bill' => '🧾', 'pc-remote' => '🖥️', 'hrms' => '👥', 'endosmart-erp' => '🏭', 'tview' => '📈',
   'remote-portal' => '🔐', 'tally-backup' => '💾', 'mail-migration' => '✉️'];
 
 function h(?string $s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
@@ -102,7 +102,7 @@ function page_catalogue(): string {
   $graph = array_map('ld_software', $soft);
   $ld = '<script type="application/ld+json">' . json_encode(['@context' => 'https://schema.org', '@graph' => $graph], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) . "</script>\n";
   return render_shell('Explore My Software — Sunny Kumar | Free 90-Day Trial of Business Apps',
-    'Try GST Bill, Tally Web, HRMS & Payroll, EndoSmart ERP and TVIEW receivables free for 90 days, plus case studies of real infrastructure work.', '/projects.html', $body, $ld);
+    'Try GST Bill, Office & Branch PC Remote, HRMS & Payroll, EndoSmart ERP and TVIEW receivables free for 90 days, plus case studies of real infrastructure work.', '/projects.html', $body, $ld);
 }
 
 function page_404(): string {

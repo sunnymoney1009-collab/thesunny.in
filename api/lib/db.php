@@ -173,14 +173,6 @@ function seed_content(): array {
       'faq' => [['q' => 'Is the demo free?', 'a' => 'Yes, every new account gets a free trial.'], ['q' => 'Is my data safe?', 'a' => 'The demo uses sample data only.']],
       'case' => null,
     ],
-    'tally-web' => [
-      'body' => "Tally Web shows ledgers, outstanding and vouchers from Tally data in any browser, so owners and accountants can check figures without remote desktop.\n\nThe demo reads a sample Tally company.",
-      'features' => ['Ledger and group browsing', 'Outstanding receivables and payables', 'Voucher register with search', 'Browser view of a Tally company'],
-      'benefits' => ['Check books from phone or laptop', 'No remote desktop session needed', 'Figures from Tally in one browser page'],
-      'tech' => ['Node.js', 'Tally XML', 'React'],
-      'faq' => [['q' => 'Whose data does the demo show?', 'a' => 'A sample Tally company, not real business data.']],
-      'case' => null,
-    ],
     'hrms' => [
       'body' => "A modern HR and payroll portal covering employees, attendance, leave and payroll with statutory components. The demo uses sample staff.",
       'features' => ['Employees, attendance & leave', 'Payroll with statutory components', 'Legacy data import & checks', 'Sample staff in the demo'],
@@ -217,6 +209,14 @@ function seed_content(): array {
       'benefits' => [], 'tech' => ['Windows Server', 'PowerShell', 'Tailscale', 'Robocopy'], 'faq' => [],
       'case' => $cs('RUNNING', 'Twice-daily snapshot backups of accounting data with verification and an off-site copy over a private VPN.', ['VSS snapshot → verified zip', '14-copy rotation, disk-space guard', 'Resume-able off-site copy (Tailscale)', 'Email alert on any failure']),
     ],
+    'pc-remote' => [
+      'body' => "Office & Branch PC Remote lets you reach the computers of every office and branch from a web browser. Each office or branch has its own remote group, so staff see only the PCs of their group, and the admin decides who may use which group.\n\nA small agent runs on each PC and connects out to the server, so nothing has to be opened on the office router. The service runs on its own server on Oracle Cloud, and every login needs a two-factor code.",
+      'features' => ['A remote group for every office and branch', 'Remote screen, keyboard and mouse in the browser', 'File transfer and a remote command window', 'Who may use which group, set by the admin', 'Two-factor login for every account', 'Android phones can be reached too'],
+      'benefits' => ['Help a branch user without travelling', 'No ports opened on the office router', 'Each team sees only its own PCs'],
+      'tech' => ['MeshCentral', 'Docker', 'Oracle Cloud', 'Nginx'],
+      'faq' => [['q' => 'Can I sign up on the remote site myself?', 'a' => 'No. New sign-ups are off there; accounts are created by the admin.'], ['q' => 'Does the office need a fixed IP or open ports?', 'a' => 'No. The agent on each PC connects out to the server.'], ['q' => 'Is the login protected?', 'a' => 'Yes. Every account needs a two-factor code.']],
+      'case' => null,
+    ],
     'remote-portal' => [
       'body' => '',
       'features' => ['Per-user access & approvals', 'Works from any browser', 'Activity log for admins', 'Runs on the company\'s own server'],
@@ -233,7 +233,7 @@ function seed_project_content(PDO $db): void {
 }
 
 function seed(PDO $db): void {
-  $demos = ['gst-bill', 'tally-web', 'hrms', 'endosmart-erp', 'tview'];
+  $demos = ['gst-bill', 'pc-remote', 'hrms', 'endosmart-erp', 'tview'];
   if (!(int)$db->query('SELECT COUNT(*) FROM plans')->fetchColumn()) {
     $ins = $db->prepare('INSERT INTO plans (name, price_paise, days, projects_json, active, sort) VALUES (?,?,?,?,1,?)');
     $ins->execute(['Monthly', 49900, 30, json_encode($demos), 1]);
@@ -247,7 +247,7 @@ function seed(PDO $db): void {
     $ins = $db->prepare('INSERT INTO projects (slug, title, kind, blurb, logo, host, sort, trial_eligible, updated_at) VALUES (?,?,?,?,?,?,?,?,0)');
     $rows = [
       ['gst-bill', 'GST Bill', 'demo', 'GST invoices, customers, items and reports in the browser.', null, 'bill.thesunny.in', 1],
-      ['tally-web', 'Tally Web', 'demo', 'See Tally ledgers, outstanding and vouchers from any browser — demo company data.', null, 'tally.thesunny.in', 2],
+      ['pc-remote', 'Office & Branch PC Remote', 'demo', 'Reach office and branch PCs from any browser — each office or branch in its own remote group, two-factor login.', null, 'remote.thesunny.in', 2],
       ['hrms', 'HRMS & Payroll', 'demo', 'Employees, attendance, leave and payroll with statutory components — sample staff.', null, 'hrms.thesunny.in', 3],
       ['endosmart-erp', 'EndoSmart ERP', 'demo', 'Orders, components, inventory, asset bank and staff — built for a medical-device maker.', null, 'erp.thesunny.in', 4],
       ['tview', 'TVIEW Receivables', 'demo', 'Receivables, ageing and follow-ups from Tally data, multi-company — sample companies.', null, 'tview.thesunny.in', 5],
