@@ -29,9 +29,10 @@
       key.addEventListener('click', async e => { e.preventDefault(); try { await api('/api/logout', {}); } catch (_) { /* fall through to home */ } location.href = '/'; });
     }
     if (page === 'desk') document.querySelectorAll('.nav .key[data-page="desk"]').forEach(k => k.classList.add('active'));
-    document.querySelectorAll('[data-demo-host]').forEach(a => {
-      const p = me.projects.find(x => x.host === a.dataset.demoHost);
-      if (p && p.allowed) { a.href = 'https://' + p.host + '/'; a.textContent = 'Open demo →'; }
+    document.querySelectorAll('[data-demo-slug],[data-demo-host]').forEach(a => {
+      const p = me.projects.find(x => x.slug === a.dataset.demoSlug) || me.projects.find(x => a.dataset.demoHost && x.host === a.dataset.demoHost);
+      // open_url: a project served by the site itself (marketing agent dashboard); otherwise its demo host
+      if (p && p.allowed) { a.href = p.open_url || 'https://' + p.host + '/'; a.textContent = p.open_url ? 'Open →' : 'Open demo →'; }
       else { a.href = '/plans.html'; a.textContent = 'Choose a plan →'; }
     });
   });

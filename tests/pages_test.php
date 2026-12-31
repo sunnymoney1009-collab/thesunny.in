@@ -68,3 +68,15 @@ function test_open_app_link_desk_only_for_sso_projects() {
   $t = page_project('pc-remote');
   assert_true(str_contains($t, 'href="https://app.remote.example/">Open app</a>') && !str_contains($t, 'href="/desk.html">Open app'), 'non-SSO details');
 }
+
+// The marketing agent lives on the site itself (host thesunny.in): no "Live demo" link to the home page; its trial
+// button carries the slug so account.js can open /marketing-agent/dashboard/ for members.
+function test_site_hosted_project_has_no_live_demo_link() {
+  db()->exec("UPDATE projects SET published = 1 WHERE slug = 'marketing-agent'");
+  foreach (['catalogue' => page_catalogue(), 'details' => page_project('marketing-agent')] as $n => $h) {
+    assert_true(!str_contains($h, 'href="https://thesunny.in/">Live demo'), "$n: no Live demo to the home page");
+    assert_true(str_contains($h, 'data-demo-slug="marketing-agent" href="/signup.html"'), "$n: trial button carries the slug");
+    assert_true(!str_contains($h, 'data-demo-host="thesunny.in"'), "$n: the site host is not a demo host");
+  }
+  assert_true(str_contains(page_catalogue(), 'data-demo-slug="gst-bill" data-demo-host="bill.thesunny.in" href="/signup.html"'), 'demo cards keep both');
+}

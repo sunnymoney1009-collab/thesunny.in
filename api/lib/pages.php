@@ -45,12 +45,20 @@ function project_open_app_btn(array $p): string {
   return '<a class="btn btn-ghost" href="' . $href . '">Open app</a>';
 }
 
+// Demo host for "Live demo" / data-demo-host. A project served by the site itself (the marketing agent, host thesunny.in)
+// has no separate demo: '' so no link back to the home page.
+function project_demo_host(array $p): string { $h = (string)$p['host']; return strcasecmp($h, 'thesunny.in') === 0 ? '' : $h; }
+// Trial button; account.js turns it into "Open demo" / "Open" / "Choose a plan" for members (by slug, then host).
+function project_trial_btn(array $p, string $host): string {
+  return '<a class="btn btn-primary" data-demo-slug="' . h($p['slug']) . '"' . ($host !== '' ? ' data-demo-host="' . h($host) . '"' : '') . ' href="/signup.html">Start free trial &rarr;</a>';
+}
+
 // saas / demo card: Live demo + Start free trial (data-demo-host lets account.js turn it into "Open demo" for members)
 function card_software(array $p): string {
-  $host = (string)$p['host']; $btns = '';
+  $host = project_demo_host($p); $btns = '';
   if ($host !== '') $btns .= '<a class="btn btn-ghost" href="https://' . h($host) . '/">Live demo</a>';
   $btns .= project_open_app_btn($p);
-  if ($p['trial_eligible']) $btns .= '<a class="btn btn-primary"' . ($host !== '' ? ' data-demo-host="' . h($host) . '"' : '') . ' href="/signup.html">Start free trial &rarr;</a>';
+  if ($p['trial_eligible']) $btns .= project_trial_btn($p, $host);
   return '<article class="card-3d demo reveal" data-demo="' . h($p['slug']) . '"><div class="card-top">' . project_icon($p)
     . ($p['trial_eligible'] ? '<span class="badge badge-trial">FREE 90 DAYS</span>' : '') . '</div>'
     . '<h3><a href="/p/' . h($p['slug']) . '">' . h($p['title']) . '</a></h3><p>' . h($p['blurb']) . '</p>'
@@ -136,13 +144,13 @@ function page_project(string $slug): ?string {
   if (!preg_match('/^[a-z0-9-]{2,40}\z/', $slug)) return null;
   $p = project_get($slug);
   if ($p === null || !$p['published']) return null;
-  $kind = $p['kind']; $title = $p['title']; $host = (string)$p['host']; $c = is_array($p['case']) ? $p['case'] : [];
+  $kind = $p['kind']; $title = $p['title']; $host = project_demo_host($p); $c = is_array($p['case']) ? $p['case'] : [];
   $isApp = $kind === 'saas' || $kind === 'demo';
   $badges = '<span class="badge">' . h(['saas' => 'SOFTWARE', 'demo' => 'LIVE DEMO', 'case' => 'CASE STUDY', 'soon' => 'COMING SOON'][$kind] ?? strtoupper($kind)) . '</span>'
     . ($p['trial_eligible'] && $isApp ? '<span class="badge badge-trial">FREE 90 DAYS</span>' : '');
   $btns = '';
   if ($isApp) {
-    if ($p['trial_eligible']) $btns .= '<a class="btn btn-primary"' . ($host !== '' ? ' data-demo-host="' . h($host) . '"' : '') . ' href="/signup.html">Start free trial &rarr;</a>';
+    if ($p['trial_eligible']) $btns .= project_trial_btn($p, $host);
     $btns .= '<a class="btn btn-ghost" href="/login.html">Login</a>';
     if ($host !== '') $btns .= '<a class="btn btn-ghost" href="https://' . h($host) . '/">Live demo</a>';
     $btns .= project_open_app_btn($p);
