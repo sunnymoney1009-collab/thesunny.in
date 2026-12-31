@@ -523,3 +523,13 @@ test('Mailcow demos conf: no upstream to the old container, tally.thesunny.in re
   assert.ok(!main.includes('tally.thesunny.in') && !main.includes('remote.thesunny.in'), 'neither host in the gated server');
   assert.match(s.slice(i), /server_name tally\.thesunny\.in;[\s\S]*return 301 https:\/\/thesunny\.in\/projects\.html;/);
 });
+
+test('Mailcow demos conf: PWA manifest and its icons skip the login gate (browsers fetch them without cookies)', () => {
+  const s = fs.readFileSync(path.join(DIR, 'thesunny-demos.conf'), 'utf8');
+  const i = s.indexOf(String.raw`location ~ ^/(manifest\.webmanifest|icons/[a-z0-9-]+\.png|app/icon-[a-z0-9-]+\.png)$ {`);
+  assert.ok(i > 0, 'manifest location present');
+  const blk = s.slice(i, s.indexOf('}', i));
+  assert.ok(!blk.includes('auth_request'), 'no auth_request for the manifest');
+  assert.ok(blk.includes('proxy_pass http://$ts_demo_up;'), 'served by the same demo upstream');
+  assert.ok(s.indexOf('location / {\n    auth_request /_auth;') > 0, 'everything else stays gated');
+});
