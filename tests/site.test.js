@@ -380,3 +380,11 @@ test('services: the ten offered services sit in the card they belong to', () => 
   };
   for (const [card, items] of Object.entries(want)) for (const it of items) assert.ok(cardOf(card).includes('<li>' + it + '</li>'), card + ' has ' + it);
 });
+
+test('account.js opens a project by slug and uses open_url (marketing agent dashboard) before the demo host', () => {
+  const js = read('js/account.js');
+  assert.ok(js.includes('[data-demo-slug],[data-demo-host]'), 'selects both attributes');
+  assert.ok(js.includes('x.slug === a.dataset.demoSlug'), 'finds by slug');
+  assert.ok(js.includes("p.open_url || 'https://' + p.host + '/'"), 'open_url first');
+  assert.match(read('index.html'), /\/js\/account\.js\?v=22\.1"/);
+});

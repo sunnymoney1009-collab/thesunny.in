@@ -79,7 +79,7 @@ const foot = `</main>
  <div class="row"><button type="button" class="btn btn-ghost" data-consent="denied">Only essential</button><button type="button" class="btn btn-primary" data-consent="granted">Accept analytics</button></div>
 </div>
 <script src="/js/main.js?v=${V}" defer></script>
-<script src="/js/account.js?v=${V}" defer></script>
+<script src="/js/account.js?v=${V}.1" defer></script>
 </body>
 </html>
 `;
@@ -342,7 +342,7 @@ pages.desk = head('My desk — thesunny.in', 'Your thesunny.in trial, plan and p
   <h3>Last 20 logins</h3><div id="desk-logins"></div></div></section>
  <section id="help" class="desk-sec"><h2 class="desk-h">Help</h2><div class="glass panel" id="desk-help">
   <p>Email <a href="mailto:info@thesunny.in">info@thesunny.in</a><span id="desk-wa"></span></p>
-  <p><a href="/projects.html">See all projects &rarr;</a></p></div></section>`, false) + foot.replace('<script src="/js/account.js?v=' + V + '" defer></script>', '<script src="/js/account.js?v=' + V + '" defer></script>\n<script src="/js/desk.js?v=' + V + '" defer></script>');
+  <p><a href="/projects.html">See all projects &rarr;</a></p></div></section>`, false) + foot.replace('<script src="/js/account.js?v=' + V + '.1" defer></script>', '<script src="/js/account.js?v=' + V + '.1" defer></script>\n<script src="/js/desk.js?v=' + V + '" defer></script>');
 pages.plans = head('Plans & Pricing — thesunny.in | After Your Free Trial', 'Choose a plan to keep using Sunny Kumar\'s business software demos after the free 90-day trial ends. Simple plans, no surprises.', 'plans') + acct('Plans', 'Keep your desk open after the trial', `
  <p id="plans-note" class="plans-note">Every new account gets <b>90 days free</b>. After that, pick a plan. In this first version payment is by UPI or bank transfer &mdash; write to me and I switch your plan on the same day.</p>
  <div class="grid-3" id="plans-list"></div>
